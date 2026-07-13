@@ -30,7 +30,7 @@ import {
   WorkspaceEvent,
 } from './types';
 import { listAllBranchRefs } from './gitPlumbing';
-import { branchFiles, ensureWorktree, pruneWorktrees } from './worktrees';
+import { branchFiles, ensureWorktree, pruneWorktrees, worktreePathFor } from './worktrees';
 
 function isSymlink(p: string): boolean {
   try {
@@ -46,6 +46,19 @@ function isSymlinkTo(dest: string, target: string): boolean {
   } catch {
     return false;
   }
+}
+
+// Resolves `rel` against `root` and returns the resolved absolute path only
+// if it lands strictly inside `root` (never equal to it — these are always
+// files, never the root itself). `srcRel` comes straight from `git ls-tree`
+// output, and `destRel` is a literal string transform of it (see
+// linkPaths.ts) — neither strips or rejects '..' segments, so a hand-crafted
+// git tree entry could otherwise make syncSelection read from or write to
+// somewhere outside the intended worktree/repo directory.
+function resolveInsideRoot(root: string, rel: string): string | undefined {
+  const resolvedRoot = path.resolve(root);
+  const resolved = path.resolve(resolvedRoot, rel);
+  return resolved.startsWith(resolvedRoot + path.sep) ? resolved : undefined;
 }
 
 export class LlmWorkspaceCore {
@@ -124,17 +137,34 @@ export class LlmWorkspaceCore {
       }
       const { branch, srcRel } = owners[0];
 
+      // Guard against traversal before anything else touches the
+      // filesystem — a hand-crafted git tree in the tooling repo could
+      // contain a '..' segment that survives destRelFor's literal string
+      // substitution, so the worktree/repo dir is never a safe boundary to
+      // assume without checking. `worktreePathFor` is deterministic (same
+      // path ensureWorktree would return) so this doesn't need the worktree
+      // to exist yet.
+      const srcRoot = path.join(worktreePathFor(this.workspaceDir, branch), 'repo');
+      const src = resolveInsideRoot(srcRoot, srcRel);
+      const dest = resolveInsideRoot(this.repoRoot, destRel);
+      if (!src || !dest) {
+        events.push({
+          type: 'SKIP',
+          destRel,
+          code: 'OUTSIDE_ROOT',
+          reason: 'source or destination path escapes its root',
+        });
+        continue;
+      }
+
       if (!(await ignoredByRootGitignore(this.repoRoot, destRel))) {
         events.push({ type: 'SKIP', destRel, code: 'NOT_GITIGNORED', reason: 'no matching glob in root .gitignore' });
         continue;
       }
 
-      const { path: wtPath, event: wtEvent } = await ensureWorktree(this.workspaceDir, branch, this.dryRun);
+      const { event: wtEvent } = await ensureWorktree(this.workspaceDir, branch, this.dryRun);
       if (wtEvent) events.push(wtEvent);
 
-      const srcRoot = path.join(wtPath, 'repo');
-      const src = path.join(srcRoot, srcRel);
-      const dest = path.join(this.repoRoot, destRel);
       const destDir = path.dirname(dest);
       const target = path.relative(destDir, src);
 
