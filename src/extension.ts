@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import * as fs from 'fs';
 
 import { LlmWorkspaceCore } from './core/workspace';
 import { initTooling } from './core/init';
