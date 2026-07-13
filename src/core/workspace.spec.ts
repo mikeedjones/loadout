@@ -171,7 +171,7 @@ describe('LlmWorkspaceCore', function () {
     await c.clean();
 
     assert.equal(fs.existsSync(path.join(fx.repoDir, 'CLAUDE.md')), false);
-    let status = await c.status();
+    const status = await c.status();
     assert.ok(status.selection.some((s) => s.branch === 'branchA'));
     assert.deepEqual(status.linkedFiles, []);
     assert.deepEqual(status.clashes, []);
