@@ -3,8 +3,8 @@ import * as path from 'path';
 import * as fs from 'fs';
 
 import { LlmWorkspaceCore } from './core/workspace';
-import { looksLikeToolingRepo } from './core/detect';
 import { initTooling } from './core/init';
+import { resolveTarget as resolveTargetCore, Target } from './core/resolveTarget';
 import { ListEntry, SelectionEntry, StatusResult, WorkspaceEvent } from './core/types';
 import { clashEvents, formatEventLine, summariseEvents } from './format';
 
@@ -34,53 +34,17 @@ function logLine(line: unknown): void {
 //      its defining structural convention (some branch has a root repo/ dir)
 //      rather than any hardcoded project name
 // ---------------------------------------------------------------------------
-interface Target {
-  workspaceDir: string | undefined;
-  repoRoot: string | undefined;
-}
-
 function getConfig(): vscode.WorkspaceConfiguration {
   return vscode.workspace.getConfiguration('llmWorkspace');
 }
 
 async function resolveTarget(): Promise<Target> {
   const cfg = getConfig();
-  const cfgRepo = (cfg.get<string>('repoRoot') || '').trim();
-  const cfgWorkspace = (cfg.get<string>('workspaceRoot') || '').trim();
-  const folders = (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
-
-  const roots: string[] = [];
-  if (cfgRepo) roots.push(cfgRepo);
-  roots.push(...folders);
-
-  let workspaceDir: string | undefined = cfgWorkspace || undefined;
-  let repoRootFromNesting: string | undefined;
-  if (!workspaceDir) {
-    for (const r of roots) {
-      const nested = path.join(r, 'llm-workspace');
-      if (fs.existsSync(path.join(nested, '.git'))) {
-        workspaceDir = nested;
-        repoRootFromNesting = r;
-        break;
-      }
-    }
-  }
-  if (!workspaceDir) {
-    for (const f of folders) {
-      if (await looksLikeToolingRepo(f)) {
-        workspaceDir = f;
-        break;
-      }
-    }
-  }
-  if (!workspaceDir) {
-    workspaceDir = folders.find((f) => fs.existsSync(path.join(f, '.git')));
-  }
-  workspaceDir = workspaceDir || folders[0];
-
-  const repoRoot = cfgRepo || repoRootFromNesting || folders[0];
-
-  return { workspaceDir, repoRoot };
+  return resolveTargetCore({
+    cfgRepo: (cfg.get<string>('repoRoot') || '').trim(),
+    cfgWorkspace: (cfg.get<string>('workspaceRoot') || '').trim(),
+    folders: (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath),
+  });
 }
 
 function getCore(t: Target, opts: { dryRun?: boolean; force?: boolean } = {}): LlmWorkspaceCore | undefined {
