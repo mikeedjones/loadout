@@ -1,201 +1,85 @@
 # Loadout (VS Code extension)
 
-A visual control panel for `loadout`, that
-symlinks developer-specific files — agent definitions, skills, prompts — from branches of
-a separate "tooling" repo into your project. It shows the active file selection, lets you
-browse any branch and toggle individual `skills/CLAUDE.md` files on or off — mixing files
-from multiple branches at once — and provides quick access to link/clean.
+Symlinks developer-specific files — agent definitions, skills, prompts — from
+branches of a separate "tooling" repo into your project. Browse any branch,
+toggle individual files on or off (mixing files from multiple branches at
+once), and link/clean from the sidebar.
 
 ## Usage
 
-Clone your tooling repo into a gitignored folder called `loadout` in the root of
-your project:
+Clone your tooling repo into a gitignored `loadout/` folder in your project
+root:
 
 ```bash
 git clone <your-tooling-repo-url> loadout/
 ```
 
-Then add `.md` files, skills, and other LLM-support content to `loadout/repo`. The
-`repo/` layout mirrors your project's root, e.g.:
+Add `.md` files, skills, etc. to `loadout/repo`, mirroring your project's
+layout:
 
 ```
 loadout/
 ├── repo/
 │   ├── <AGENTS>
-|   |   └── AGENTS.md # root-level AGENTS.md — remapped to ./CLAUDE.md
-│   ├── backend/
-|   |   ├── <AGENTS>
-|   |   |   └── skills/my-skill/SKILL.md
-|   |   └── ...
-│   └── frontend/
-|       ├── <AGENTS>
-|       |    └── skills/my-other-skill/SKILL.md
-|       └── apps/my-app/<AGENTS>
-|                          └── skills/my-third-skill/SKILL.md
+│   │   └── AGENTS.md          # remapped to ./CLAUDE.md
+│   └── backend/<AGENTS>/skills/my-skill/SKILL.md
 └── ...
 ```
 
-Don't have a tooling repo yet? Run **Loadout: Initialize…** (or `loadout init`
-from a terminal) to scaffold one — see "init: scaffolding a new tooling repo" below.
+No tooling repo yet? Run **Loadout: Initialize…** (or `loadout init`) to
+scaffold one.
 
-The extension automatically detects the tooling repo and your project's root by their
-structural shape (a git repo where some branch has a root `repo/` dir, checked out as a
-nested `loadout` folder or opened directly) and shows the active selection in the
-sidebar. Click a file to open it, or use the toolbar actions to link, clean, or refresh.
+Loadout auto-detects the tooling repo and project root by structure (a git
+repo with a root `repo/` dir on some branch). Use **Browse branches** in the
+sidebar to tick files on/off — that's the only way to change the selection;
+files from any number of branches can be active at once. Each is read from an
+on-demand git worktree (`.loadout/worktrees/`).
 
-Which files are linked is tracked as an explicit **selection**, independent of any one
-branch's checkout — files from any number of branches can be active side by side, and
-each is read from that branch via an on-demand git worktree (`.loadout/worktrees/`).
-There's exactly one way to change what's selected: **Browse branches** in the sidebar,
-where you expand any branch and tick individual files on or off, or use the per-branch
-select-all/deselect-all icons for the whole-branch case. A fresh clone starts with
-nothing linked.
+**Clashes**: if two selected files remap to the same destination (e.g. two
+branches each have a root `AGENTS.md`), neither is linked. Untick one to
+resolve it — see the output channel or the warning icon in **Selection**.
 
-### Handling clashes
-
-Because files can now come from any number of branches at once, two selected files
-can legitimately land on the same destination — most commonly two branches each
-providing their own root `AGENTS.md` (or any other repeated filename), where both
-would remap to the same `CLAUDE.md`. This is detected before anything is written:
-
-- **Neither file is linked.** The tool never silently picks a winner — both sides
-  of the clash are left unlinked (an existing link at that path is removed, not
-  overwritten with a guess) until you resolve it.
-- **It's reported as `CONFLICT <dest> (branchA:srcA, branchB:srcB)`** in the
-  Loadout output channel, naming exactly which two selections collided.
-- **The sidebar flags it too**: an entry in **Selection** that's ticked but not
-  actually linked because of a real clash shows a warning icon, with a
-  tooltip pointing at it. (A ticked-but-unlinked entry for any other reason —
-  most commonly just having run Clean, which removes links without touching
-  the selection — shows a plainer "needs syncing" icon instead, so it doesn't
-  look like something's wrong when nothing is.) Toggling a file that results
-  in a clash also shows a warning-styled notification instead of the usual
-  "done" message.
-- **To resolve it**, untick one of the two conflicting entries (in Selection or
-  under Browse branches) — or run `loadout disable <branch> <src>` from
-  the CLI. The clash disappears and the remaining file links normally on the
-  next sync.
-
-### Missing `.gitignore` patterns
-
-A selected file only ever links if its remapped destination matches a glob in your
-project's *root* `.gitignore` (so the symlinks never show up in `git status`). A file
-that doesn't yet have one is skipped rather than linked, and the sidebar's warning toast
-offers **Add to .gitignore & retry** — which appends an exact pattern for the missing
-path(s) and re-syncs immediately. From the CLI, pass `-g`/`--fix-gitignore` to `link` or
-`enable` to do the same in one command.
-
-## Features
-
-- **Sidebar** (Activity Bar → _Loadout_) — two separate panels, stacked
-  vertically, each with its own independent expand/collapse state:
-  - **Selection** — every currently-selected file, with its source branch and
-    path shown as a description. Click to open it; untick its checkbox to
-    disable it (`loadout disable <branch> <src>`). A file that's ticked
-    but shows a warning icon instead of opening is a clash — see below. Its
-    title bar also has the 🚀 **Initialize…** action (see below). If the
-    tooling/target repo can't be resolved, this panel (and Browse branches)
-    shows the error directly — click it to open the full message in the
-    output channel.
-  - **Browse branches** — expand any branch to see its files; ticking one
-    enables it (`loadout enable <branch> <src>`) alongside whatever
-    else is already selected, from that branch or any other. This is the
-    only way to change the selection — there's no separate "switch branch"
-    action that replaces it wholesale. Hover a branch row for two icons: ✓✓
-    **select all** enables every file in that branch in one go
-    (`loadout enable <branch>`, no src — merged into the existing
-    selection), and ✗✗ **deselect all** removes every currently-selected
-    file from that branch (`loadout disable <branch>`, no src),
-    leaving other branches' selections alone. Use the filter icon (🔍) in
-    the panel's title bar to narrow the branch list by name — handy once
-    there are more than a handful; the ⊘ icon next to it clears the filter.
-  Keeping these as separate panels (rather than nested items in one tree)
-  means ticking a file in Browse branches never shifts Browse branches itself
-  out from under your cursor — each panel's own expand state is unaffected by
-  what the others are doing.
-- **Status bar**: click it for the actions quick-pick (Link, Link (dry run),
-  Clean, Refresh, Show output).
-- **Command Palette**: every action above, plus **Link (force)**, is also
-  registered as a `Loadout: …` command.
-- All output is streamed to the **Loadout** output channel.
+**Gitignore**: a file only links if its destination matches a glob in your
+project's root `.gitignore`. If not, the sidebar offers **Add to .gitignore &
+retry** (or pass `-g`/`--fix-gitignore` on the CLI).
 
 ## Settings
 
-| Setting                      | Default   | Meaning                                                                                                                     |
-| ----------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `loadout.workspaceRoot`  | _(empty)_ | Absolute path to the tooling repo (a checkout with a `repo/` dir on each branch). Empty ⇒ auto-detected from the open workspace folders. |
-| `loadout.repoRoot`       | _(empty)_ | Absolute path to the target project repo, where linked files land. Empty ⇒ first workspace folder.                          |
+| Setting | Meaning |
+| --- | --- |
+| `loadout.workspaceRoot` | Path to the tooling repo. Empty ⇒ auto-detected. |
+| `loadout.repoRoot` | Path to the target project repo. Empty ⇒ first workspace folder. |
 
 ## CLI
 
-`bin/loadout` also works standalone from a terminal — the extension calls the same
-logic in-process, but you don't need the extension to use it.
+`bin/loadout` works standalone — no extension required:
 
 ```
-Usage:
-  loadout enable  <branch> [src]  [opts]   add one file to the
-                                                  selection (every file in
-                                                  <branch> if [src] is
-                                                  omitted), then sync
-  loadout disable <branch> [src]  [opts]   remove one file from the
-                                                  selection (every selected
-                                                  file in <branch> if [src]
-                                                  is omitted), then sync
-  loadout link            [opts]   re-sync symlinks from the current
-                                          selection
-  loadout list    <branch>         list a branch's files and whether
-                                          each is enabled
-  loadout clean           [opts]   remove all links we created
-  loadout status                   show the current selection and
-                                          linked files
-  loadout init             [opts]   scaffold a new tooling repo
-  loadout help
+loadout enable  <branch> [src]   add a file (or every file) to the selection, then sync
+loadout disable <branch> [src]   remove a file (or every file) from the selection, then sync
+loadout link                     re-sync symlinks from the current selection
+loadout list    <branch>         list a branch's files and enabled state
+loadout clean                    remove all links
+loadout status                   show selection and linked files
+loadout init                     scaffold a new tooling repo
+loadout help
 ```
 
-There's no `switch` command and no notion of a single "current branch" — enable/disable
-(including whole-branch select-all/deselect-all) is the only way to change the selection,
-in the CLI as well as the sidebar.
+Options: `-n` dry run, `-f` force-overwrite, `-a`/`-c` rename
+`<AGENTS>`/`AGENTS.md`, `-r`/`-w` target/tooling repo paths, `-j`/`--json`,
+`-g`/`--fix-gitignore`.
 
-Options: `-n` (dry run), `-f` (force-overwrite), `-a NAME`/`-c NAME` (rename the
-`<AGENTS>` dir / `AGENTS.md` files), `-r REPO`/`-w WORKSPACE` (target repo / tooling repo
-paths — default to the current directory and its parent, respectively; run the CLI from
-inside the tooling repo checkout, or pass both explicitly), `-j`/`--json` (print exactly
-one JSON value to stdout and nothing else — for scripting), `-g`/`--fix-gitignore` (see
-above).
-
-### `init`: scaffolding a new tooling repo
-
-`loadout init` (run from your project's root) sets up a tooling repo at
-`./loadout` — `git init`s it if it isn't already a repo, creates
-`repo/<AGENTS>/AGENTS.md` if `repo/` doesn't already exist (never overwrites), and adds
-the tool's internal state-file patterns to your project's root `.gitignore`. It's
-idempotent and leaves everything uncommitted — review and commit the scaffolded files
-yourself. `-w`/`-r` work the same as elsewhere if you want a non-default layout.
-
-## Extension development
-
-The extension (`src/`) and the CLI it runs in-process (`src/cli.ts`, `src/core/`) are
-both TypeScript, compiled together to `out/` — the `.vsix` only ever bundles the compiled
-output, never `src/`. `bin/loadout` is a small hand-written stub that just invokes
-the compiled CLI; it isn't itself compiled from TypeScript.
+## Development
 
 ```bash
-npm install        # once
-npm test           # compiles first (pretest), then runs unit tests for
-                    # core/format/cli logic (src/**/*.spec.ts) plus
-                    # integration tests that spawn the compiled
-                    # bin/loadout against scratch git fixtures
-                    # (test/**/*.spec.ts)
-npm run compile     # or `npm run watch` while iterating
+npm install
+npm test          # compiles, then runs unit + integration tests
+npm run compile   # or npm run watch
 ```
 
-### Build & install
+Build and install the extension:
 
 ```bash
 npx --yes @vscode/vsce package --allow-missing-repository --skip-license -o loadout.vsix
 code --install-extension loadout.vsix --force
 ```
-
-Packaging runs `npm run compile` automatically (via `vscode:prepublish`), so
-`out/` is always fresh in the `.vsix`. Then **Reload Window**. To rebuild
-after changes, re-run both commands.
