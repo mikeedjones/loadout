@@ -2,11 +2,17 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { GitFixture } from '../../test/gitFixture';
 import { consolidateLinked } from './consolidate';
-import { BranchExistsError, SelectionEntry } from './types';
+import { BranchExistsError } from './types';
 
 function git(workspaceDir: string, args: string[]): string {
   return execFileSync('git', ['-C', workspaceDir, ...args], { encoding: 'utf8' }).trim();
 }
+
+// consolidateLinked only needs branch/srcRel (see ConsolidateEntry in
+// consolidate.ts) — destRel is included here only because that's the shape
+// LoadoutCore.status() actually produces in real usage, not because it's
+// required.
+type LinkedEntry = { branch: string; srcRel: string; destRel: string };
 
 describe('consolidateLinked', () => {
   let fx: GitFixture;
@@ -17,7 +23,7 @@ describe('consolidateLinked', () => {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n', 'frontend/AGENTS.md': '# fe\n' });
     fx.addBranch('branchB', { 'notes/readme.txt': 'notes\n' });
 
-    const linkedEntries: SelectionEntry[] = [
+    const linkedEntries: LinkedEntry[] = [
       { branch: 'branchA', srcRel: 'AGENTS.md', destRel: '.claude/CLAUDE.md' },
       { branch: 'branchA', srcRel: 'frontend/AGENTS.md', destRel: 'frontend/.claude/CLAUDE.md' },
       { branch: 'branchB', srcRel: 'notes/readme.txt', destRel: 'notes/readme.txt' },
@@ -36,7 +42,7 @@ describe('consolidateLinked', () => {
 
   it('warns and skips an entry whose file no longer exists in its branch', async () => {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
-    const linkedEntries: SelectionEntry[] = [
+    const linkedEntries: LinkedEntry[] = [
       { branch: 'branchA', srcRel: 'AGENTS.md', destRel: '.claude/CLAUDE.md' },
       { branch: 'branchA', srcRel: 'missing.md', destRel: 'missing.md' },
     ];
@@ -48,7 +54,7 @@ describe('consolidateLinked', () => {
 
   it('warns without creating a branch when nothing resolves', async () => {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
-    const linkedEntries: SelectionEntry[] = [{ branch: 'branchA', srcRel: 'missing.md', destRel: 'missing.md' }];
+    const linkedEntries: LinkedEntry[] = [{ branch: 'branchA', srcRel: 'missing.md', destRel: 'missing.md' }];
 
     const { events } = await consolidateLinked(fx.workspaceDir, linkedEntries, 'combined');
     assert.deepEqual(events, [
@@ -60,7 +66,7 @@ describe('consolidateLinked', () => {
 
   it('under dry-run, reports a DRY event and creates no branch', async () => {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
-    const linkedEntries: SelectionEntry[] = [{ branch: 'branchA', srcRel: 'AGENTS.md', destRel: '.claude/CLAUDE.md' }];
+    const linkedEntries: LinkedEntry[] = [{ branch: 'branchA', srcRel: 'AGENTS.md', destRel: '.claude/CLAUDE.md' }];
 
     const { events } = await consolidateLinked(fx.workspaceDir, linkedEntries, 'combined', { dryRun: true });
     assert.deepEqual(events, [{ type: 'DRY', text: 'create branch combined from 1 file(s)' }]);
@@ -70,7 +76,7 @@ describe('consolidateLinked', () => {
   it('throws BranchExistsError for an existing branch without force, overwrites with force', async () => {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
     fx.addBranch('combined', { 'old.txt': 'old\n' });
-    const linkedEntries: SelectionEntry[] = [{ branch: 'branchA', srcRel: 'AGENTS.md', destRel: '.claude/CLAUDE.md' }];
+    const linkedEntries: LinkedEntry[] = [{ branch: 'branchA', srcRel: 'AGENTS.md', destRel: '.claude/CLAUDE.md' }];
 
     await assert.rejects(() => consolidateLinked(fx.workspaceDir, linkedEntries, 'combined'), BranchExistsError);
 

@@ -22,6 +22,32 @@ describe('selectionStore array ops', () => {
     ];
     assert.deepEqual(selectionStore.remove(pairs, 'branchA', 'a.md'), [{ branch: 'branchB', srcRel: 'a.md' }]);
   });
+
+  describe('setDestOverride', () => {
+    it('sets destOverride on the matching pair, leaving others untouched', () => {
+      const pairs = [
+        { branch: 'branchA', srcRel: 'a.md' },
+        { branch: 'branchB', srcRel: 'a.md' },
+      ];
+      const updated = selectionStore.setDestOverride(pairs, 'branchA', 'a.md', 'custom/CLAUDE.md');
+      assert.deepEqual(updated, [
+        { branch: 'branchA', srcRel: 'a.md', destOverride: 'custom/CLAUDE.md' },
+        { branch: 'branchB', srcRel: 'a.md' },
+      ]);
+    });
+
+    it('clears destOverride when passed undefined', () => {
+      const pairs = [{ branch: 'branchA', srcRel: 'a.md', destOverride: 'custom/CLAUDE.md' }];
+      assert.deepEqual(selectionStore.setDestOverride(pairs, 'branchA', 'a.md', undefined), [
+        { branch: 'branchA', srcRel: 'a.md' },
+      ]);
+    });
+
+    it('is a no-op when the (branch, srcRel) is not currently selected', () => {
+      const pairs = [{ branch: 'branchA', srcRel: 'a.md' }];
+      assert.deepEqual(selectionStore.setDestOverride(pairs, 'branchB', 'z.md', 'x'), pairs);
+    });
+  });
 });
 
 describe('selectionStore read/write', () => {
@@ -59,5 +85,21 @@ describe('selectionStore read/write', () => {
     selectionStore.write(dir, []);
     assert.equal(fs.readFileSync(selectionStore.selectionFilePath(dir), 'utf8'), '');
     assert.deepEqual(selectionStore.read(dir), []);
+  });
+
+  it('round-trips a destOverride as a 3rd tab-separated column', () => {
+    selectionStore.write(dir, [{ branch: 'branchA', srcRel: 'a.md', destOverride: 'custom/CLAUDE.md' }]);
+    assert.equal(fs.readFileSync(selectionStore.selectionFilePath(dir), 'utf8'), 'branchA\ta.md\tcustom/CLAUDE.md\n');
+    assert.deepEqual(selectionStore.read(dir), [
+      { branch: 'branchA', srcRel: 'a.md', destOverride: 'custom/CLAUDE.md' },
+    ]);
+  });
+
+  it('reads a plain 2-column line (no destOverride) fine alongside 3-column ones', () => {
+    fs.writeFileSync(selectionStore.selectionFilePath(dir), 'branchA\ta.md\nbranchB\tb.md\tcustom/CLAUDE.md\n');
+    assert.deepEqual(selectionStore.read(dir), [
+      { branch: 'branchA', srcRel: 'a.md' },
+      { branch: 'branchB', srcRel: 'b.md', destOverride: 'custom/CLAUDE.md' },
+    ]);
   });
 });

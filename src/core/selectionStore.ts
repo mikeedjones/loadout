@@ -1,9 +1,12 @@
 // The set of (branch, srcRel) pairs that should be linked, stored one
-// "branch<TAB>srcRel" pair per line in an untracked ".loadout.selection"
-// file, sorted and deduped. srcRel is relative to a branch's repo/ dir and
-// still has the literal "<AGENTS>"/"AGENTS.md" placeholders — renaming is a
-// dest-side concern (see linkPaths.ts), so the selection doesn't depend on
-// the agentsDir/agentsMdFile options used at link time.
+// "branch<TAB>srcRel[<TAB>destOverride]" pair per line in an untracked
+// ".loadout.selection" file, sorted and deduped. srcRel is relative to a
+// branch's repo/ dir and still has the literal "<AGENTS>"/"AGENTS.md"
+// placeholders — renaming is a dest-side concern (see linkPaths.ts), so the
+// selection doesn't depend on the agentsDir/agentsMdFile options used at
+// link time. destOverride, when present, is a full destRel (relative to the
+// target repo root) that replaces whatever this pair would otherwise
+// resolve to — see LoadoutCore.destRelFor.
 
 import * as fs from 'fs';
 import * as path from 'path';
@@ -11,6 +14,7 @@ import * as path from 'path';
 export interface SelectionPair {
   branch: string;
   srcRel: string;
+  destOverride?: string;
 }
 
 export function selectionFilePath(workspaceDir: string): string {
@@ -25,8 +29,8 @@ export function read(workspaceDir: string): SelectionPair[] {
     .split('\n')
     .filter((line) => line.trim().length > 0)
     .map((line) => {
-      const [branch, srcRel] = line.split('\t');
-      return { branch, srcRel };
+      const [branch, srcRel, destOverride] = line.split('\t');
+      return destOverride ? { branch, srcRel, destOverride } : { branch, srcRel };
     })
     .filter((p): p is SelectionPair => Boolean(p.branch && p.srcRel));
 }
@@ -56,6 +60,21 @@ export function remove(pairs: SelectionPair[], branch: string, srcRel: string): 
   return pairs.filter((p) => !(p.branch === branch && p.srcRel === srcRel));
 }
 
+// Sets or clears (destOverride === undefined) the destOverride on the
+// matching pair; a no-op if that (branch, srcRel) isn't currently selected —
+// there's nothing to override.
+export function setDestOverride(
+  pairs: SelectionPair[],
+  branch: string,
+  srcRel: string,
+  destOverride: string | undefined
+): SelectionPair[] {
+  return pairs.map((p) => {
+    if (p.branch !== branch || p.srcRel !== srcRel) return p;
+    return destOverride ? { branch, srcRel, destOverride } : { branch, srcRel };
+  });
+}
+
 // Atomic temp-file + rename, mirroring the bash script's own `mktemp` + `mv`
 // pattern so a crash mid-write never leaves a truncated selection file.
 export function write(workspaceDir: string, pairs: SelectionPair[], dryRun?: boolean): void {
@@ -63,7 +82,7 @@ export function write(workspaceDir: string, pairs: SelectionPair[], dryRun?: boo
   const file = selectionFilePath(workspaceDir);
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
   const content = dedupeSort(pairs)
-    .map((p) => `${p.branch}\t${p.srcRel}`)
+    .map((p) => (p.destOverride ? `${p.branch}\t${p.srcRel}\t${p.destOverride}` : `${p.branch}\t${p.srcRel}`))
     .join('\n');
   fs.writeFileSync(tmp, content ? `${content}\n` : '');
   fs.renameSync(tmp, file);

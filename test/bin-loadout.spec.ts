@@ -186,7 +186,7 @@ describe('bin/loadout (integration)', function () {
     // just cleaned), not a clash — status must not conflate the two, or the
     // sidebar would wrongly show a "this looks like a clash" warning icon.
     const status = run(fx, ['status']);
-    assert.match(status.stdout, /selection:\n\s+branchA/);
+    assert.match(status.stdout, /selection:\n\s+default\tbranchA/);
     assert.match(status.stdout, /linked files:\s+\(none recorded\)/);
     assert.match(status.stdout, /clashes:\s+\(none\)/);
 

@@ -18,16 +18,21 @@ export interface ConsolidateOptions {
   force?: boolean;
 }
 
+// Only branch/srcRel matter here — source/destRel/destOverride are
+// per-repo-source concerns the caller has already resolved by the time it
+// filters down to "what's linked from this one source".
+type ConsolidateEntry = Pick<SelectionEntry, 'branch' | 'srcRel'>;
+
 export async function consolidateLinked(
   workspaceDir: string,
-  linkedEntries: SelectionEntry[],
+  linkedEntries: ConsolidateEntry[],
   newBranch: string,
   opts: ConsolidateOptions = {}
 ): Promise<{ events: WorkspaceEvent[] }> {
   const events: WorkspaceEvent[] = [];
 
   const entries: { mode: string; sha: string; path: string }[] = [];
-  const included: SelectionEntry[] = [];
+  const included: ConsolidateEntry[] = [];
   for (const e of linkedEntries) {
     const ref = await git.resolveBranchRef(workspaceDir, e.branch);
     const srcPath = `repo/${e.srcRel}`;

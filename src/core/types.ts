@@ -3,9 +3,11 @@
 // on purpose — this module tree has to work standalone from a terminal.
 
 export interface SelectionEntry {
+  source: string;
   branch: string;
   srcRel: string;
   destRel: string;
+  destOverride?: string;
 }
 
 export interface StatusResult {
@@ -15,13 +17,13 @@ export interface StatusResult {
   clashes: string[];
 }
 
-// A row from `list <branch>` — kept distinct from WorkspaceEvent because a
-// list row's SKIP ("this file has no gitignore pattern, so it's never
-// selectable") and a sync's SKIP ("this selected file couldn't be linked
-// this time") answer different questions, even though bash printed both as
-// the same text marker.
+// A row from `list <source> <branch>` — kept distinct from WorkspaceEvent
+// because a list row's SKIP ("this file has no gitignore pattern, so it's
+// never selectable") and a sync's SKIP ("this selected file couldn't be
+// linked this time") answer different questions, even though bash printed
+// both as the same text marker.
 export type ListEntry =
-  | { state: 'ON'; srcRel: string; destRel: string }
+  | { state: 'ON'; srcRel: string; destRel: string; destOverride?: string }
   | { state: 'OFF'; srcRel: string; destRel: string }
   | { state: 'SKIP'; srcRel: string; reason: string };
 
@@ -30,13 +32,31 @@ export interface ListResult {
   entries: ListEntry[];
 }
 
-export interface CoreOptions {
+// A bulk destination-prefix rule for files under one skills repo, matched
+// against srcRel by exact match or directory-prefix — see pathOverrides.ts.
+export interface PathOverride {
+  match: string;
+  destPrefix: string;
+}
+
+// One configured skills repo: its own tooling-repo checkout, linked into a
+// subpath of the shared target repo. Several of these can point at the same
+// repoRoot at once (see CoreOptions) — destPrefix/pathOverrides are what let
+// them land in different places instead of colliding.
+export interface RepoSource {
+  name: string;
   workspaceDir: string;
-  repoRoot: string;
-  dryRun?: boolean;
-  force?: boolean;
+  destPrefix?: string; // default ''
   agentsDir?: string; // default '.claude'
   agentsMdFile?: string; // default 'CLAUDE.md'
+  pathOverrides?: PathOverride[];
+}
+
+export interface CoreOptions {
+  repoRoot: string;
+  sources: RepoSource[];
+  dryRun?: boolean;
+  force?: boolean;
 }
 
 // Emitted while switching/enabling/disabling/linking/cleaning. Carries
@@ -48,7 +68,7 @@ export type WorkspaceEvent =
   | { type: 'UNLINK'; destRel: string }
   | { type: 'SKIP'; destRel: string; code: 'NOT_GITIGNORED' | 'DEST_EXISTS' | 'OUTSIDE_ROOT'; reason: string }
   | { type: 'WARN'; text: string }
-  | { type: 'CONFLICT'; destRel: string; owners: { branch: string; srcRel: string }[] }
+  | { type: 'CONFLICT'; destRel: string; owners: { source: string; branch: string; srcRel: string }[] }
   | { type: 'WORKTREE'; branch: string; relPath: string }
   | { type: 'UNWORKTREE'; branch: string }
   | { type: 'CONSOLIDATE'; branch: string; fileCount: number }

@@ -57,7 +57,7 @@ export function formatStatus(status: StatusResult): string {
   lines.push(
     ...formatBlock(
       'selection',
-      status.selection.map((e) => `${e.branch}\t${e.srcRel}\t${e.destRel}`),
+      status.selection.map((e) => `${e.source}\t${e.branch}\t${e.srcRel}\t${e.destRel}`),
       '(none)'
     )
   );
@@ -103,7 +103,7 @@ export function formatEventLine(e: WorkspaceEvent): FormattedLine {
     case 'WARN':
       return { stream: 'stderr', text: `WARN ${e.text}` };
     case 'CONFLICT': {
-      const owners = e.owners.map((o) => `${o.branch}:${o.srcRel}`).join(', ');
+      const owners = e.owners.map((o) => `${o.source}:${o.branch}:${o.srcRel}`).join(', ');
       return { stream: 'stderr', text: `CONFLICT ${e.destRel} (${owners})` };
     }
   }

@@ -41,11 +41,11 @@ describe('formatEventLine', () => {
         type: 'CONFLICT',
         destRel: 'CLAUDE.md',
         owners: [
-          { branch: 'branchA', srcRel: 'AGENTS.md' },
-          { branch: 'branchB', srcRel: 'AGENTS.md' },
+          { source: 'main', branch: 'branchA', srcRel: 'AGENTS.md' },
+          { source: 'main', branch: 'branchB', srcRel: 'AGENTS.md' },
         ],
       }),
-      { stream: 'stderr', text: 'CONFLICT CLAUDE.md (branchA:AGENTS.md, branchB:AGENTS.md)' }
+      { stream: 'stderr', text: 'CONFLICT CLAUDE.md (main:branchA:AGENTS.md, main:branchB:AGENTS.md)' }
     );
   });
 });
@@ -84,8 +84,8 @@ describe('clashEvents', () => {
       type: 'CONFLICT',
       destRel: 'CLAUDE.md',
       owners: [
-        { branch: 'branchA', srcRel: 'AGENTS.md' },
-        { branch: 'fake-clash', srcRel: 'AGENTS.md' },
+        { source: 'main', branch: 'branchA', srcRel: 'AGENTS.md' },
+        { source: 'main', branch: 'fake-clash', srcRel: 'AGENTS.md' },
       ],
     };
     const warn: WorkspaceEvent = { type: 'WARN', text: 'frontend/CLAUDE.md (branchA:frontend/AGENTS.md not found)' };
@@ -104,15 +104,15 @@ describe('formatStatus', () => {
     const status: StatusResult = {
       repoRoot: '/tmp/clonetest-repo',
       selection: [
-        { branch: 'task/base-fe-as-skills', srcRel: '<AGENTS>/skills/mr/SKILL.md', destRel: '.claude/skills/mr/SKILL.md' },
-        { branch: 'task/base-fe-as-skills', srcRel: 'AGENTS.md', destRel: 'CLAUDE.md' },
+        { source: 'main', branch: 'task/base-fe-as-skills', srcRel: '<AGENTS>/skills/mr/SKILL.md', destRel: '.claude/skills/mr/SKILL.md' },
+        { source: 'main', branch: 'task/base-fe-as-skills', srcRel: 'AGENTS.md', destRel: 'CLAUDE.md' },
       ],
       linkedFiles: ['.claude/skills/mr/SKILL.md', 'CLAUDE.md'],
       clashes: [],
     };
     const text = formatStatus(status);
     assert.match(text, /repo root:\s+\/tmp\/clonetest-repo/);
-    assert.match(text, /selection:\n\s+task\/base-fe-as-skills/);
+    assert.match(text, /selection:\n\s+main\ttask\/base-fe-as-skills/);
     assert.match(text, /linked files:\n\s+\.claude\/skills\/mr\/SKILL\.md\n\s+CLAUDE\.md/);
     assert.match(text, /clashes:\s+\(none\)/);
   });

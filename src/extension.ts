@@ -3,7 +3,7 @@ import * as path from 'path';
 
 import { LoadoutCore } from './core/workspace';
 import { initTooling } from './core/init';
-import { resolveTarget as resolveTargetCore, Target } from './core/resolveTarget';
+import { resolveTarget as resolveTargetCore, RawRepoConfig, Target } from './core/resolveTarget';
 import { ListEntry, SelectionEntry, StatusResult, WorkspaceEvent } from './core/types';
 import { clashEvents, formatEventLine, summariseEvents } from './format';
 
@@ -21,11 +21,13 @@ function logLine(line: unknown): void {
 // Path resolution
 //
 // What varies per-user is:
-//   - workspaceDir: the tooling repo checkout (a git repo with a repo/ dir on
-//     each of its branches)
-//   - repoRoot:     the target project repo the symlinks land in
-// Both can be overridden via settings; otherwise we look at the open
-// workspace folders, checking (in priority order):
+//   - sources: one or more tooling-repo checkouts (each a git repo with a
+//     repo/ dir on each of its branches), configured via loadout.repos —
+//     or, when that's empty, a single legacy source from
+//     loadout.workspaceRoot / auto-detection
+//   - repoRoot: the (single, shared) target project repo the symlinks land in
+// Auto-detection (when loadout.repos is empty) looks at the open workspace
+// folders, checking (in priority order):
 //   1. a nested `<folder>/loadout` git repo — the common layout, where
 //      you open your actual project folder and the tooling repo is checked
 //      out as a subfolder inside it
@@ -37,23 +39,40 @@ function getConfig(): vscode.WorkspaceConfiguration {
   return vscode.workspace.getConfiguration('loadout');
 }
 
+function readCfgRepos(): RawRepoConfig[] {
+  const raw = getConfig().get<any[]>('repos') || [];
+  return raw
+    .filter((r) => r && typeof r.name === 'string' && typeof r.workspaceRoot === 'string')
+    .map((r) => ({
+      name: r.name,
+      workspaceRoot: r.workspaceRoot,
+      destPrefix: typeof r.destPrefix === 'string' ? r.destPrefix : undefined,
+      agentsDir: typeof r.agentsDir === 'string' ? r.agentsDir : undefined,
+      agentsMdFile: typeof r.agentsMdFile === 'string' ? r.agentsMdFile : undefined,
+      pathOverrides: Array.isArray(r.pathOverrides) ? r.pathOverrides : undefined,
+    }));
+}
+
 async function resolveTarget(): Promise<Target> {
   const cfg = getConfig();
   return resolveTargetCore({
     cfgRepo: (cfg.get<string>('repoRoot') || '').trim(),
     cfgWorkspace: (cfg.get<string>('workspaceRoot') || '').trim(),
+    cfgRepos: readCfgRepos(),
     folders: (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath),
   });
 }
 
 function getCore(t: Target, opts: { dryRun?: boolean; force?: boolean } = {}): LoadoutCore | undefined {
-  if (!t.workspaceDir || !t.repoRoot) return undefined;
+  if (!t.repoRoot || !t.sources.length) return undefined;
   try {
-    return new LoadoutCore({ workspaceDir: t.workspaceDir, repoRoot: t.repoRoot, ...opts });
+    return new LoadoutCore({ repoRoot: t.repoRoot, sources: t.sources, ...opts });
   } catch {
     return undefined;
   }
 }
+
+const NOT_FOUND_HINT = 'Open the loadout tooling repo, or set loadout.workspaceRoot / loadout.repos.';
 
 // ---------------------------------------------------------------------------
 // Running core operations. Replaces the old subprocess-spawning `runScript`:
@@ -74,12 +93,13 @@ async function runOp(
   const t = await resolveTarget();
   const core = getCore(t, opts);
   if (!core) {
-    logLine('! could not resolve the loadout tooling repo (a git repo with a repo/ dir on some branch).');
+    const msg = t.error || 'could not resolve the loadout tooling repo (a git repo with a repo/ dir on some branch).';
+    logLine(`! ${msg}`);
     return {
       events: [],
       failed: true,
       notFound: true,
-      errorMessage: 'Open the loadout tooling repo, or set loadout.workspaceRoot.',
+      errorMessage: t.error || NOT_FOUND_HINT,
     };
   }
   try {
@@ -105,21 +125,31 @@ async function runOp(
 // expand/collapse is UI chrome the user controls, not something a data
 // refresh can recompute out from under them. Both read from the same shared
 // `state`, refreshed together by reloadAll().
+//
+// Browse branches gains one optional level when more than one repo source is
+// configured: root shows repo nodes, each expanding to that repo's branches;
+// with exactly one source (today's common case) the root shows branches
+// directly, same as before loadout.repos existed.
 // ---------------------------------------------------------------------------
 
 // vscode.TreeItem has no room for our own metadata, so we hang it off a thin
 // subclass instead of stapling an ad hoc property onto a plain TreeItem.
 class LoadoutTreeItem extends vscode.TreeItem {
-  loadout?: { branch: string; srcRel: string };
+  loadout?: { source: string; branch: string; srcRel: string };
 }
 
 type ProviderStatus = StatusResult & { error?: string };
 
 const EMPTY_STATUS: StatusResult = { repoRoot: '', selection: [], linkedFiles: [], clashes: [] };
 
-const state: { status: ProviderStatus; branches: string[] } = {
+const state: {
+  status: ProviderStatus;
+  sourceNames: string[];
+  branchesBySource: Map<string, string[]>;
+} = {
   status: { ...EMPTY_STATUS },
-  branches: [],
+  sourceNames: [],
+  branchesBySource: new Map(),
 };
 
 // Shown in place of a panel's normal content when the tooling repo/target
@@ -159,6 +189,7 @@ class SelectionProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
     }
 
     const repoRoot = state.status.repoRoot || '';
+    const multiSource = state.sourceNames.length > 1;
     // A selected file that isn't in the linked-files set failed to link —
     // but that's not necessarily a clash: it could just be unsynced since a
     // `clean` (which deliberately removes links without touching the
@@ -170,25 +201,29 @@ class SelectionProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
       const isLinked = linked.has(entry.destRel);
       const item = new LoadoutTreeItem(entry.destRel, vscode.TreeItemCollapsibleState.None);
       const dest = path.join(repoRoot, entry.destRel);
-      item.description = `${entry.branch}:${entry.srcRel}`;
+      item.description = multiSource
+        ? `${entry.source} · ${entry.branch}:${entry.srcRel}`
+        : `${entry.branch}:${entry.srcRel}`;
       item.checkboxState = vscode.TreeItemCheckboxState.Checked;
-      item.loadout = { branch: entry.branch, srcRel: entry.srcRel };
+      item.contextValue = 'fileNode';
+      item.loadout = { source: entry.source, branch: entry.branch, srcRel: entry.srcRel };
+      const overrideNote = entry.destOverride ? '\n(custom destination)' : '';
       if (isLinked) {
         item.iconPath = new vscode.ThemeIcon('file-symlink-file');
         item.resourceUri = vscode.Uri.file(dest);
-        item.tooltip = `${dest}\nfrom ${entry.branch}:${entry.srcRel}`;
+        item.tooltip = `${dest}\nfrom ${entry.source}:${entry.branch}:${entry.srcRel}${overrideNote}`;
         item.command = { command: 'loadout.openLinkedFile', title: 'Open', arguments: [dest] };
       } else if (clashing.has(entry.destRel)) {
         item.iconPath = new vscode.ThemeIcon('warning', new vscode.ThemeColor('problemsWarningIcon.foreground'));
         item.tooltip =
-          `${dest}\nselected from ${entry.branch}:${entry.srcRel}, but not currently linked.\n` +
+          `${dest}\nselected from ${entry.source}:${entry.branch}:${entry.srcRel}${overrideNote}, but not currently linked.\n` +
           'This is a clash with another selected file that maps to the same ' +
           'destination — see the Output channel for the CONFLICT line, then ' +
-          'uncheck one of the two.';
+          'uncheck one of the two (or use Set destination… to move one).';
       } else {
         item.iconPath = new vscode.ThemeIcon('sync');
         item.tooltip =
-          `${dest}\nselected from ${entry.branch}:${entry.srcRel}, but not currently linked.\n` +
+          `${dest}\nselected from ${entry.source}:${entry.branch}:${entry.srcRel}${overrideNote}, but not currently linked.\n` +
           'Run Link to sync it in — this usually just means nothing has been ' +
           'synced since a Clean.';
       }
@@ -210,31 +245,56 @@ class BranchesProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
 
   // Lists a branch's files (cached) as checkbox tree items — ON entries
   // reflect the current selection, toggling calls enable/disable.
-  async loadBranchFiles(branch: string): Promise<vscode.TreeItem[]> {
-    const cached = this.branchFilesCache.get(branch);
+  async loadBranchFiles(source: string, branch: string): Promise<vscode.TreeItem[]> {
+    const cacheKey = `${source} ${branch}`;
+    const cached = this.branchFilesCache.get(cacheKey);
     if (cached) return cached;
 
     const items: vscode.TreeItem[] = [];
     const core = getCore(await resolveTarget());
     if (core) {
       try {
-        const { entries } = await core.list(branch);
+        const { entries } = await core.list(source, branch);
         for (const entry of entries as ListEntry[]) {
           if (entry.state === 'SKIP') continue;
           const item = new LoadoutTreeItem(entry.srcRel, vscode.TreeItemCollapsibleState.None);
           item.description = entry.destRel;
           item.iconPath = new vscode.ThemeIcon('file');
+          item.contextValue = 'fileNode';
           item.checkboxState =
             entry.state === 'ON' ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked;
-          item.loadout = { branch, srcRel: entry.srcRel };
+          item.loadout = { source, branch, srcRel: entry.srcRel };
+          if (entry.state === 'ON' && entry.destOverride) {
+            item.tooltip = `custom destination: ${entry.destOverride}`;
+          }
           items.push(item);
         }
       } catch (err: any) {
         logLine(`! ${err.message}`);
       }
     }
-    this.branchFilesCache.set(branch, items);
+    this.branchFilesCache.set(cacheKey, items);
     return items;
+  }
+
+  private branchNode(source: string, branch: string): vscode.TreeItem {
+    const item = new LoadoutTreeItem(branch, vscode.TreeItemCollapsibleState.Collapsed);
+    item.iconPath = new vscode.ThemeIcon('git-branch');
+    item.contextValue = 'branchNode'; // matches the view/item/context "select all" menu entry
+    item.loadout = { source, branch, srcRel: '' };
+    return item;
+  }
+
+  private branchNodesFor(source: string): vscode.TreeItem[] {
+    const branches = state.branchesBySource.get(source) || [];
+    const needle = branchFilter.toLowerCase();
+    const names = needle ? branches.filter((name) => name.toLowerCase().includes(needle)) : branches;
+    if (needle && !names.length) {
+      const item = new vscode.TreeItem(`No branches match "${branchFilter}"`, vscode.TreeItemCollapsibleState.None);
+      item.iconPath = new vscode.ThemeIcon('info');
+      return [item];
+    }
+    return names.map((name) => this.branchNode(source, name));
   }
 
   getTreeItem(el: vscode.TreeItem): vscode.TreeItem {
@@ -243,24 +303,25 @@ class BranchesProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
 
   getChildren(element?: vscode.TreeItem): vscode.ProviderResult<vscode.TreeItem[]> {
     if (element) {
-      const branch = (element as LoadoutTreeItem).loadout?.branch;
-      return branch ? this.loadBranchFiles(branch) : [];
+      const meta = (element as LoadoutTreeItem).loadout;
+      if (!meta) return [];
+      // A branch node has a non-empty branch; a repo node doesn't.
+      return meta.branch ? this.loadBranchFiles(meta.source, meta.branch) : this.branchNodesFor(meta.source);
     }
     if (state.status.error) return [errorTreeItem(state.status.error)];
-    const needle = branchFilter.toLowerCase();
-    const names = needle ? state.branches.filter((name) => name.toLowerCase().includes(needle)) : state.branches;
-    if (needle && !names.length) {
-      const item = new vscode.TreeItem(`No branches match "${branchFilter}"`, vscode.TreeItemCollapsibleState.None);
-      item.iconPath = new vscode.ThemeIcon('info');
-      return [item];
+
+    if (state.sourceNames.length > 1) {
+      return state.sourceNames.map((name) => {
+        const item = new LoadoutTreeItem(name, vscode.TreeItemCollapsibleState.Collapsed);
+        item.iconPath = new vscode.ThemeIcon('repo');
+        item.contextValue = 'repoNode';
+        item.loadout = { source: name, branch: '', srcRel: '' };
+        return item;
+      });
     }
-    return names.map((name) => {
-      const item = new LoadoutTreeItem(name, vscode.TreeItemCollapsibleState.Collapsed);
-      item.iconPath = new vscode.ThemeIcon('git-branch');
-      item.contextValue = 'branchNode'; // matches the view/item/context "select all" menu entry
-      item.loadout = { branch: name, srcRel: '' };
-      return item;
-    });
+
+    const soleSource = state.sourceNames[0];
+    return soleSource ? this.branchNodesFor(soleSource) : [];
   }
 }
 
@@ -270,16 +331,24 @@ async function reloadAll(): Promise<void> {
   if (!core) {
     state.status = {
       ...EMPTY_STATUS,
-      error: 'Open the loadout tooling repo (a git repo with a repo/ dir on some branch), or set loadout.workspaceRoot.',
+      error:
+        t.error ||
+        'Open the loadout tooling repo (a git repo with a repo/ dir on some branch), or set loadout.workspaceRoot / loadout.repos.',
     };
-    state.branches = [];
+    state.sourceNames = [];
+    state.branchesBySource = new Map();
   } else {
     try {
       state.status = await core.status();
-      state.branches = await core.listBranches();
+      state.sourceNames = core.sources.map((s) => s.name);
+      const entries = await Promise.all(
+        state.sourceNames.map(async (name) => [name, await core.listBranches(name)] as const)
+      );
+      state.branchesBySource = new Map(entries);
     } catch (err: any) {
       state.status = { ...EMPTY_STATUS, error: err.message };
-      state.branches = [];
+      state.sourceNames = [];
+      state.branchesBySource = new Map();
     }
   }
   updateStatusBar(state.status);
@@ -370,42 +439,58 @@ function reportResult(verb: string, res: OpResult): void {
   }
 }
 
-// Adds every file in `branch` to the selection — `enable <branch>` with no
-// src — shared by the inline "select all" icon and cmdLink's empty-selection
-// fallback below.
-function selectAllInBranch(branch: string): Thenable<OpResult> {
+// Adds every file in `branch` (of `source`) to the selection — `enable
+// <source> <branch>` with no src — shared by the inline "select all" icon
+// and cmdLink's empty-selection fallback below.
+function selectAllInBranch(source: string, branch: string): Thenable<OpResult> {
   return withProgress(
     `Loadout: selecting all files in ${branch}…`,
-    () => runOp({}, (core) => core.enable(branch))
+    () => runOp({}, (core) => core.enable(source, branch))
   );
 }
 
-async function pickBranchForSelectAll(): Promise<string | undefined> {
+// The empty-selection fallback for Link: asks which repo (if more than one
+// is configured) and then which branch to select everything from.
+async function pickBranchForSelectAll(): Promise<{ source: string; branch: string } | undefined> {
   const core = getCore(await resolveTarget());
   if (!core) {
     vscode.window.showErrorMessage('Loadout: no branches found to select files from.');
     return undefined;
   }
-  const branches = await core.listBranches();
+
+  let source: string;
+  if (core.sources.length > 1) {
+    const pick = await vscode.window.showQuickPick(
+      core.sources.map((s) => s.name),
+      { placeHolder: 'Nothing selected yet — pick a repo to select files from' }
+    );
+    if (!pick) return undefined;
+    source = pick;
+  } else {
+    source = core.sources[0].name;
+  }
+
+  const branches = await core.listBranches(source);
   if (!branches.length) {
     vscode.window.showErrorMessage('Loadout: no branches found to select files from.');
     return undefined;
   }
-  return vscode.window.showQuickPick(branches, {
+  const branch = await vscode.window.showQuickPick(branches, {
     placeHolder: 'Nothing selected yet — pick a branch to select all its files from',
   });
+  return branch ? { source, branch } : undefined;
 }
 
 async function cmdLink(): Promise<void> {
   // Link is a no-op on an empty selection — rather than leave that silent,
   // fall back to asking which branch to select everything from.
   if (!(state.status.selection || []).length) {
-    const branch = await pickBranchForSelectAll();
-    if (!branch) return;
-    const selectRes = await selectAllInBranch(branch);
+    const picked = await pickBranchForSelectAll();
+    if (!picked) return;
+    const selectRes = await selectAllInBranch(picked.source, picked.branch);
     if (selectRes.failed) {
       await reloadAll();
-      reportResult(`select all in ${branch}`, selectRes);
+      reportResult(`select all in ${picked.branch}`, selectRes);
       return;
     }
   }
@@ -472,40 +557,41 @@ async function cmdToggleFile(item: LoadoutTreeItem): Promise<void> {
   const action = enabling ? 'enable' : 'disable';
   const res = await withProgress(
     `Loadout: ${enabling ? 'enabling' : 'disabling'} ${meta.srcRel}…`,
-    () => runOp({}, (core) => (enabling ? core.enable(meta.branch, meta.srcRel) : core.disable(meta.branch, meta.srcRel)))
+    () => runOp({}, (core) => (enabling ? core.enable(meta.source, meta.branch, meta.srcRel) : core.disable(meta.source, meta.branch, meta.srcRel)))
   );
   await reloadAll();
   reportResult(action, res);
 }
 
-// Selects every file in one branch — `enable <branch>` with no src — merged
-// into whatever else is already selected. Triggered by the inline icon on a
-// branch row.
+// Selects every file in one branch — `enable <source> <branch>` with no
+// src — merged into whatever else is already selected. Triggered by the
+// inline icon on a branch row.
 async function cmdSelectAllInBranch(item: LoadoutTreeItem): Promise<void> {
-  const branch = item?.loadout?.branch;
-  if (!branch) return;
-  const res = await selectAllInBranch(branch);
+  const meta = item?.loadout;
+  if (!meta?.branch) return;
+  const res = await selectAllInBranch(meta.source, meta.branch);
   await reloadAll();
-  reportResult(`select all in ${branch}`, res);
+  reportResult(`select all in ${meta.branch}`, res);
 }
 
 // Deselects every currently-selected file from one branch — `disable
-// <branch>` with no src — leaving other branches' selections untouched.
+// <source> <branch>` with no src — leaving other branches'/sources'
+// selections alone.
 async function cmdDeselectAllInBranch(item: LoadoutTreeItem): Promise<void> {
-  const branch = item?.loadout?.branch;
-  if (!branch) return;
+  const meta = item?.loadout;
+  if (!meta?.branch) return;
   const res = await withProgress(
-    `Loadout: deselecting all files in ${branch}…`,
-    () => runOp({}, (core) => core.disable(branch))
+    `Loadout: deselecting all files in ${meta.branch}…`,
+    () => runOp({}, (core) => core.disable(meta.source, meta.branch))
   );
   await reloadAll();
-  reportResult(`deselect all in ${branch}`, res);
+  reportResult(`deselect all in ${meta.branch}`, res);
 }
 
-// Deselects every selected file across every branch — `disable` with no
-// branch — and removes every link, unlike Clean which leaves the selection
-// (and so restores on the next Link) untouched. Lives on the Selection
-// view's title bar since it isn't scoped to one branch.
+// Deselects every selected file across every source/branch — and removes
+// every link, unlike Clean which leaves the selection (and so restores on
+// the next Link) untouched. Lives on the Selection view's title bar since it
+// isn't scoped to one branch.
 async function cmdDeselectAll(): Promise<void> {
   if (!(state.status.selection || []).length) return;
   const pick = await vscode.window.showWarningMessage(
@@ -518,15 +604,56 @@ async function cmdDeselectAll(): Promise<void> {
   reportResult('deselect all', res);
 }
 
-// Bundles every currently-linked file into one new branch — a snapshot of
-// this exact combination of files/branches that can be shared or reused
-// without needing to reconstruct the selection. Guards on nothing-linked up
-// front so the input box isn't shown for a no-op.
+// Opens an input box to set (or clear) one file's destination override,
+// bypassing whatever its repo's destPrefix/pathOverrides would otherwise
+// produce — the way to resolve a clash by moving one side out of the way, or
+// to give one skill a bespoke destination.
+async function cmdSetDestOverride(item: LoadoutTreeItem): Promise<void> {
+  const meta = item?.loadout;
+  if (!meta?.srcRel) return;
+
+  const known = (state.status.selection || []).find(
+    (e) => e.source === meta.source && e.branch === meta.branch && e.srcRel === meta.srcRel
+  );
+  const current = known?.destRel ?? (typeof item.description === 'string' ? item.description : '');
+
+  const value = await vscode.window.showInputBox({
+    prompt: `Destination path for ${meta.srcRel} (relative to the target repo). Leave empty to reset to default.`,
+    value: current,
+  });
+  if (value === undefined) return; // cancelled
+
+  const destOverride = value.trim() || undefined;
+  const res = await withProgress(
+    `Loadout: setting destination for ${meta.srcRel}…`,
+    () => runOp({}, (core) => core.setDestOverride(meta.source, meta.branch, meta.srcRel, destOverride))
+  );
+  await reloadAll();
+  reportResult(destOverride ? 'set destination' : 'reset destination', res);
+}
+
+// Bundles every currently-linked file from one repo into one new branch of
+// that repo's tooling checkout — a snapshot of this exact combination of
+// files that can be shared or reused without needing to reconstruct the
+// selection. Guards on nothing-linked up front so the input box isn't shown
+// for a no-op; asks which repo when more than one has linked files.
 async function cmdConsolidate(): Promise<void> {
   const linked = new Set(state.status.linkedFiles || []);
-  if (!(state.status.selection || []).some((e) => linked.has(e.destRel))) {
+  const linkedSources = [
+    ...new Set((state.status.selection || []).filter((e) => linked.has(e.destRel)).map((e) => e.source)),
+  ];
+  if (!linkedSources.length) {
     vscode.window.showWarningMessage('Loadout: nothing is currently linked — select and link some files first.');
     return;
+  }
+
+  let source: string;
+  if (linkedSources.length > 1) {
+    const pick = await vscode.window.showQuickPick(linkedSources, { placeHolder: 'Which repo to consolidate?' });
+    if (!pick) return;
+    source = pick;
+  } else {
+    source = linkedSources[0];
   }
 
   const name = await vscode.window.showInputBox({
@@ -536,7 +663,7 @@ async function cmdConsolidate(): Promise<void> {
   });
   if (!name) return;
 
-  const res = await withProgress(`Loadout: consolidating into ${name}…`, () => runOp({}, (core) => core.consolidate(name)));
+  const res = await withProgress(`Loadout: consolidating into ${name}…`, () => runOp({}, (core) => core.consolidate(source, name)));
   await reloadAll();
   reportConsolidateResult(res, name);
 }
@@ -566,7 +693,9 @@ function reportConsolidateResult(res: OpResult, branch: string): void {
 // Scaffolds a new tooling repo — the same steps the README used to walk
 // through by hand (git init the checkout, create repo/<AGENTS>/AGENTS.md,
 // gitignore the internal state files) — then refreshes the sidebar against
-// the freshly-created repo.
+// the freshly-created repo. If loadout.repos already has entries (multi-repo
+// mode already in use), offers to add the new repo to it too — otherwise
+// relies on auto-detection exactly as before loadout.repos existed.
 async function cmdInitialize(): Promise<void> {
   const folders = (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
   const repoRoot = await vscode.window.showInputBox({
@@ -584,6 +713,29 @@ async function cmdInitialize(): Promise<void> {
   try {
     const { events } = await withProgress('Loadout: initializing…', () => initTooling({ workspaceDir, repoRoot }));
     for (const e of events) logLine(formatEventLine(e).text);
+
+    const existingRepos = getConfig().get<any[]>('repos') || [];
+    if (existingRepos.length) {
+      const add = await vscode.window.showInformationMessage(
+        `Loadout: add ${workspaceDir} to loadout.repos?`,
+        'Add', 'Skip'
+      );
+      if (add === 'Add') {
+        const name = await vscode.window.showInputBox({
+          prompt: 'Name for this repo in loadout.repos',
+          value: path.basename(workspaceDir),
+          validateInput: (v) => (v.trim() ? undefined : 'name required'),
+        });
+        if (name) {
+          await getConfig().update(
+            'repos',
+            [...existingRepos, { name, workspaceRoot: workspaceDir, destPrefix: '' }],
+            vscode.ConfigurationTarget.Workspace
+          );
+        }
+      }
+    }
+
     await reloadAll();
     vscode.window.showInformationMessage(`Loadout: initialized ${workspaceDir}.`);
   } catch (err: any) {
@@ -659,6 +811,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('loadout.deselectAll', cmdDeselectAll),
     vscode.commands.registerCommand('loadout.consolidate', cmdConsolidate),
     vscode.commands.registerCommand('loadout.initialize', cmdInitialize),
+    vscode.commands.registerCommand('loadout.setDestOverride', cmdSetDestOverride),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('loadout')) reloadAll();
     }),

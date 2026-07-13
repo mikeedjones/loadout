@@ -43,16 +43,57 @@ resolve it — see the output channel or the warning icon in **Selection**.
 project's root `.gitignore`. If not, the sidebar offers **Add to .gitignore &
 retry** (or pass `-g`/`--fix-gitignore` on the CLI).
 
+### Multiple skills repos
+
+Configure `loadout.repos` in `settings.json` to link **several** tooling repos
+into the same project at once, each under its own destination subpath:
+
+```jsonc
+"loadout.repos": [
+  { "name": "backend-skills", "workspaceRoot": "/abs/path/to/backend-loadout", "destPrefix": "backend" },
+  { "name": "frontend-skills", "workspaceRoot": "/abs/path/to/frontend-loadout", "destPrefix": "frontend" }
+]
+```
+
+With more than one repo configured, **Browse branches** gains a repo level
+above branches, and **Selection** entries are labeled `repo · branch:src`.
+Destinations can still collide across repos (e.g. two repos both using the
+default empty `destPrefix`) — this is reported as a `CONFLICT` exactly like a
+same-repo clash, naming both repos, and neither side links until resolved.
+
+Each repo entry can also override where *specific* files/skills land, ahead
+of its own `destPrefix`:
+
+```jsonc
+"pathOverrides": [
+  { "match": "skills/my-skill", "destPrefix": "somewhere/else" }
+]
+```
+
+`match` is an exact source path or a directory prefix (relative to the
+branch's `repo/` dir) — the first matching entry wins. For a one-off change
+to a single already-selected file, use **Set destination…** from its context
+menu in the sidebar instead of editing settings — it lets you type (or clear)
+a full destination path for just that file, which is also how you resolve a
+clash by moving one side out of the way.
+
+Leaving `loadout.repos` empty keeps today's single-repo behavior
+(`loadout.workspaceRoot` / auto-detection) unchanged.
+
 ## Settings
 
 | Setting | Meaning |
 | --- | --- |
-| `loadout.workspaceRoot` | Path to the tooling repo. Empty ⇒ auto-detected. |
+| `loadout.workspaceRoot` | Path to the tooling repo. Empty ⇒ auto-detected. Ignored when `loadout.repos` is non-empty. |
 | `loadout.repoRoot` | Path to the target project repo. Empty ⇒ first workspace folder. |
+| `loadout.repos` | Configure multiple skills repos at once — see above. Each entry: `name`, `workspaceRoot`, `destPrefix`, `agentsDir`, `agentsMdFile`, `pathOverrides`. |
 
 ## CLI
 
-`bin/loadout` works standalone — no extension required:
+`bin/loadout` works standalone — no extension required. It only ever deals
+with one tooling repo per invocation; `loadout.repos`, per-repo
+`pathOverrides`, and the interactive "Set destination…" override are
+extension-only:
 
 ```
 loadout enable  <branch> [src]   add a file (or every file) to the selection, then sync

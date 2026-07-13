@@ -190,15 +190,18 @@ export async function main(argv: string[]): Promise<number> {
   const workspaceDir = args.workspaceDir || process.cwd();
   const repoRoot = args.repoRoot || path.resolve(workspaceDir, '..');
 
+  // The CLI only ever deals with one tooling repo per invocation — multiple
+  // repo sources are an extension-only concept (see loadout.repos) — so it
+  // just wraps that one checkout as the sole source LoadoutCore needs.
+  const SOURCE = 'default';
+
   let core: LoadoutCore;
   try {
     core = new LoadoutCore({
-      workspaceDir,
       repoRoot,
+      sources: [{ name: SOURCE, workspaceDir, agentsDir: args.agentsDir, agentsMdFile: args.agentsMdFile }],
       dryRun: args.dryRun,
       force: args.force,
-      agentsDir: args.agentsDir,
-      agentsMdFile: args.agentsMdFile,
     });
   } catch (err: any) {
     return fail(args.json, err.message || String(err));
@@ -212,7 +215,7 @@ export async function main(argv: string[]): Promise<number> {
       }
       case 'list': {
         if (!args.positional.length) return fail(args.json, 'list requires a branch name', 2);
-        const result = await core.list(args.positional[0]);
+        const result = await core.list(SOURCE, args.positional[0]);
         return emitResult(args.json, result, formatListResult(result));
       }
       case 'clean': {
@@ -228,7 +231,7 @@ export async function main(argv: string[]): Promise<number> {
           return fail(args.json, 'enable requires a branch (and optionally a source path)', 2);
         }
         const [branch, srcRel] = args.positional;
-        const { events, gitignoreAdded } = await runSyncOp(core, args.fixGitignore, () => core.enable(branch, srcRel));
+        const { events, gitignoreAdded } = await runSyncOp(core, args.fixGitignore, () => core.enable(SOURCE, branch, srcRel));
         return emitEvents(args.json, events, { gitignoreAdded });
       }
       case 'disable': {
@@ -236,12 +239,12 @@ export async function main(argv: string[]): Promise<number> {
           return fail(args.json, 'disable requires a branch (and optionally a source path)', 2);
         }
         const [branch, srcRel] = args.positional;
-        const { events } = await core.disable(branch, srcRel);
+        const { events } = await core.disable(SOURCE, branch, srcRel);
         return emitEvents(args.json, events);
       }
       case 'consolidate': {
         if (!args.positional.length) return fail(args.json, 'consolidate requires a new branch name', 2);
-        const { events } = await core.consolidate(args.positional[0]);
+        const { events } = await core.consolidate(SOURCE, args.positional[0]);
         return emitEvents(args.json, events);
       }
       default:
