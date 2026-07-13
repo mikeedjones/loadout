@@ -6,6 +6,7 @@
   "publisher": "local",
   "license": "MIT",
   "engines": {
+    "node": ">=18",
     "vscode": "^1.85.0"
   },
   "categories": [
