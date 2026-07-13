@@ -46,7 +46,7 @@ export type WorkspaceEvent =
   | { type: 'LINK'; destRel: string; target: string }
   | { type: 'OK'; destRel: string }
   | { type: 'UNLINK'; destRel: string }
-  | { type: 'SKIP'; destRel: string; code: 'NOT_GITIGNORED' | 'DEST_EXISTS'; reason: string }
+  | { type: 'SKIP'; destRel: string; code: 'NOT_GITIGNORED' | 'DEST_EXISTS' | 'OUTSIDE_ROOT'; reason: string }
   | { type: 'WARN'; text: string }
   | { type: 'CONFLICT'; destRel: string; owners: { branch: string; srcRel: string }[] }
   | { type: 'WORKTREE'; branch: string; relPath: string }

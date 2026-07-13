@@ -244,6 +244,52 @@ describe('LlmWorkspaceCore', function () {
     assert.equal(fs.readFileSync(path.join(fx.repoDir, 'CLAUDE.md'), 'utf8'), 'real file, not ours\n');
   });
 
+  it('skips with code OUTSIDE_ROOT a selection whose srcRel escapes the worktree root via "..", and writes nothing outside it', async () => {
+    fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
+    const c = core(fx);
+
+    const beforeTree = fx.snapshotRepoTree();
+    // Simulates a hand-crafted git tree entry: enable() with an explicit
+    // srcRel bypasses branchFiles/ls-tree entirely, the same way a
+    // maliciously-crafted tree object's entry would reach syncSelection —
+    // branchFiles never validates against '..' segments either. destRelFor
+    // only renames the trailing "AGENTS.md" component, so the leading '..'
+    // segments survive unchanged into destRel too.
+    const { events } = await c.enable('branchA', '../../escaped/AGENTS.md');
+
+    const skips = eventsOfType(events, 'SKIP');
+    assert.equal(skips.length, 1);
+    assert.equal(skips[0].code, 'OUTSIDE_ROOT');
+    assert.equal(skips[0].destRel, '../../escaped/CLAUDE.md');
+    assert.equal(eventsOfType(events, 'LINK').length, 0);
+
+    // Nothing escaped onto disk: the target repo tree is unchanged, and
+    // no file/symlink was created above either the target repo root or the
+    // worktree's repo dir.
+    assert.deepEqual(fx.snapshotRepoTree(), beforeTree);
+    assert.equal(fs.existsSync(path.join(fx.repoDir, '..', 'escaped')), false);
+    assert.equal(fs.existsSync(path.join(fx.workspaceDir, '..', 'escaped')), false);
+    assert.equal(fs.existsSync(path.join(fx.workspaceDir, 'escaped')), false);
+  });
+
+  it('skips with code OUTSIDE_ROOT when only the destRel side escapes the target repo root', async () => {
+    fx.addBranch('branchA', { 'placeholder.txt': 'x\n' });
+    // A misconfigured agentsDir (e.g. via -a) makes destRelFor's "<AGENTS>"
+    // substitution alone introduce '..' into destRel, even though srcRel
+    // itself (the literal "<AGENTS>/notes.txt" path looked up in the
+    // worktree) has none — covers the guard's dest-side check independently
+    // of the src-side one.
+    const c = new LlmWorkspaceCore({ workspaceDir: fx.workspaceDir, repoRoot: fx.repoDir, agentsDir: '../evil' });
+
+    const { events } = await c.enable('branchA', '<AGENTS>/notes.txt');
+
+    const skips = eventsOfType(events, 'SKIP');
+    assert.equal(skips.length, 1);
+    assert.equal(skips[0].code, 'OUTSIDE_ROOT');
+    assert.equal(skips[0].destRel, '../evil/notes.txt');
+    assert.equal(fs.existsSync(path.join(fx.repoDir, '..', 'evil')), false);
+  });
+
   it('force overwrites an existing real file at the destination', async () => {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
     fs.writeFileSync(path.join(fx.repoDir, 'CLAUDE.md'), 'real file, not ours\n');
