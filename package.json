@@ -9,6 +9,10 @@
     "node": ">=18",
     "vscode": "^1.85.0"
   },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mikeedjones/loadout.git"
+  },
   "categories": [
     "Other",
     "SCM Providers"
