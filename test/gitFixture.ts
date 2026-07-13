@@ -10,6 +10,19 @@ import * as path from 'node:path';
 
 const GIT_ENV_ARGS = ['-c', 'user.email=test@example.com', '-c', 'user.name=Test'];
 
+// The code under test (src/core/gitPlumbing.ts) shells out to git directly
+// via execFile, inheriting this process's env — it has no `-c user.email=...`
+// of its own the way this fixture's own sh() calls do. `git commit-tree`
+// (used by consolidate.ts) needs a git identity to succeed, and a fresh CI
+// runner or dev machine has none configured. Setting these env vars once,
+// scoped to this test process only, covers every git invocation — the
+// fixture's own and the app's — without touching any global/local git
+// config. `??=` leaves a real configured identity alone if one exists.
+process.env.GIT_AUTHOR_NAME ??= 'Test';
+process.env.GIT_AUTHOR_EMAIL ??= 'test@example.com';
+process.env.GIT_COMMITTER_NAME ??= 'Test';
+process.env.GIT_COMMITTER_EMAIL ??= 'test@example.com';
+
 function sh(cmd: string, args: string[], cwd: string): string {
   const res = spawnSync(cmd, args, { cwd, encoding: 'utf8' });
   if (res.status !== 0) {
