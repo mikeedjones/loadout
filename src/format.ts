@@ -6,28 +6,28 @@
 import { ListResult, StatusResult, WorkspaceEvent } from './core/types';
 
 export const USAGE = `Usage:
-  llm-workspace enable  <branch> [src]  [opts]   add one file to the
+  loadout enable  <branch> [src]  [opts]   add one file to the
                                                   selection (every file in
                                                   <branch> if [src] is
                                                   omitted), then sync
-  llm-workspace disable <branch> [src]  [opts]   remove one file from the
+  loadout disable <branch> [src]  [opts]   remove one file from the
                                                   selection (every selected
                                                   file in <branch> if [src]
                                                   is omitted), then sync
-  llm-workspace link            [opts]   re-sync symlinks from the current
+  loadout link            [opts]   re-sync symlinks from the current
                                           selection
-  llm-workspace list    <branch>         list a branch's files and whether
+  loadout list    <branch>         list a branch's files and whether
                                           each is enabled
-  llm-workspace clean           [opts]   remove all links we created
-  llm-workspace status                   show the current selection and
+  loadout clean           [opts]   remove all links we created
+  loadout status                   show the current selection and
                                           linked files
-  llm-workspace consolidate <branch> [opts]   bundle every currently-linked
+  loadout consolidate <branch> [opts]   bundle every currently-linked
                                           file into one new branch (a fresh
                                           orphan commit); -f overwrites an
                                           existing branch of that name
-  llm-workspace init             [opts]   scaffold a new tooling repo (run
+  loadout init             [opts]   scaffold a new tooling repo (run
                                           from your target repo root)
-  llm-workspace help
+  loadout help
 
   <src> is a file path relative to a branch's repo/ dir, as shown by \`list\`.
   There is no notion of a single "current branch": files from any number of

@@ -1,7 +1,7 @@
 {
-  "name": "llm-workspace",
-  "displayName": "LLM Workspace",
-  "description": "Visual control panel for the llm-workspace symlink tool — view the selection, linked files, and run link/clean from the sidebar.",
+  "name": "loadout",
+  "displayName": "Loadout",
+  "description": "Visual control panel for the loadout symlink tool — view the selection, linked files, and run link/clean from the sidebar.",
   "version": "0.1.2",
   "publisher": "local",
   "license": "MIT",
@@ -44,21 +44,21 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "llmWorkspace",
-          "title": "LLM Workspace",
+          "id": "loadout",
+          "title": "Loadout",
           "icon": "media/icon.svg"
         }
       ]
     },
     "views": {
-      "llmWorkspace": [
+      "loadout": [
         {
-          "id": "llmWorkspace.selection",
+          "id": "loadout.selection",
           "name": "Selection",
           "icon": "media/icon.svg"
         },
         {
-          "id": "llmWorkspace.branches",
+          "id": "loadout.branches",
           "name": "Browse branches",
           "icon": "media/icon.svg"
         }
@@ -66,128 +66,128 @@
     },
     "commands": [
       {
-        "command": "llmWorkspace.refresh",
-        "title": "LLM Workspace: Refresh Status",
+        "command": "loadout.refresh",
+        "title": "Loadout: Refresh Status",
         "icon": "$(refresh)"
       },
       {
-        "command": "llmWorkspace.link",
-        "title": "LLM Workspace: Link",
+        "command": "loadout.link",
+        "title": "Loadout: Link",
         "icon": "$(link)"
       },
       {
-        "command": "llmWorkspace.linkDryRun",
-        "title": "LLM Workspace: Link (dry run)",
+        "command": "loadout.linkDryRun",
+        "title": "Loadout: Link (dry run)",
         "icon": "$(eye)"
       },
       {
-        "command": "llmWorkspace.linkForce",
-        "title": "LLM Workspace: Link (force overwrite)"
+        "command": "loadout.linkForce",
+        "title": "Loadout: Link (force overwrite)"
       },
       {
-        "command": "llmWorkspace.clean",
-        "title": "LLM Workspace: Clean (remove all links)",
+        "command": "loadout.clean",
+        "title": "Loadout: Clean (remove all links)",
         "icon": "$(debug-disconnect)"
       },
       {
-        "command": "llmWorkspace.openLinkedFile",
-        "title": "LLM Workspace: Open linked file"
+        "command": "loadout.openLinkedFile",
+        "title": "Loadout: Open linked file"
       },
       {
-        "command": "llmWorkspace.showOutput",
-        "title": "LLM Workspace: Show output",
+        "command": "loadout.showOutput",
+        "title": "Loadout: Show output",
         "icon": "$(output)"
       },
       {
-        "command": "llmWorkspace.actionsMenu",
-        "title": "LLM Workspace: Actions…"
+        "command": "loadout.actionsMenu",
+        "title": "Loadout: Actions…"
       },
       {
-        "command": "llmWorkspace.filterBranches",
-        "title": "LLM Workspace: Filter branches…",
+        "command": "loadout.filterBranches",
+        "title": "Loadout: Filter branches…",
         "icon": "$(search)"
       },
       {
-        "command": "llmWorkspace.clearBranchFilter",
-        "title": "LLM Workspace: Clear branch filter",
+        "command": "loadout.clearBranchFilter",
+        "title": "Loadout: Clear branch filter",
         "icon": "$(clear-all)"
       },
       {
-        "command": "llmWorkspace.selectAllInBranch",
-        "title": "LLM Workspace: Select all files in branch",
+        "command": "loadout.selectAllInBranch",
+        "title": "Loadout: Select all files in branch",
         "icon": "$(check-all)"
       },
       {
-        "command": "llmWorkspace.deselectAllInBranch",
-        "title": "LLM Workspace: Deselect all files in branch",
+        "command": "loadout.deselectAllInBranch",
+        "title": "Loadout: Deselect all files in branch",
         "icon": "$(close-all)"
       },
       {
-        "command": "llmWorkspace.deselectAll",
-        "title": "LLM Workspace: Deselect all (remove every link)",
+        "command": "loadout.deselectAll",
+        "title": "Loadout: Deselect all (remove every link)",
         "icon": "$(close-all)"
       },
       {
-        "command": "llmWorkspace.consolidate",
-        "title": "LLM Workspace: Consolidate selection into branch…",
+        "command": "loadout.consolidate",
+        "title": "Loadout: Consolidate selection into branch…",
         "icon": "$(git-branch)"
       },
       {
-        "command": "llmWorkspace.initialize",
-        "title": "LLM Workspace: Initialize…",
+        "command": "loadout.initialize",
+        "title": "Loadout: Initialize…",
         "icon": "$(rocket)"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "llmWorkspace.initialize",
-          "when": "view == llmWorkspace.selection",
+          "command": "loadout.initialize",
+          "when": "view == loadout.selection",
           "group": "navigation@1"
         },
         {
-          "command": "llmWorkspace.deselectAll",
-          "when": "view == llmWorkspace.selection",
+          "command": "loadout.deselectAll",
+          "when": "view == loadout.selection",
           "group": "navigation@2"
         },
         {
-          "command": "llmWorkspace.consolidate",
-          "when": "view == llmWorkspace.selection",
+          "command": "loadout.consolidate",
+          "when": "view == loadout.selection",
           "group": "navigation@3"
         },
         {
-          "command": "llmWorkspace.filterBranches",
-          "when": "view == llmWorkspace.branches",
+          "command": "loadout.filterBranches",
+          "when": "view == loadout.branches",
           "group": "navigation@1"
         },
         {
-          "command": "llmWorkspace.clearBranchFilter",
-          "when": "view == llmWorkspace.branches && llmWorkspace.branchFilterActive",
+          "command": "loadout.clearBranchFilter",
+          "when": "view == loadout.branches && loadout.branchFilterActive",
           "group": "navigation@2"
         }
       ],
       "view/item/context": [
         {
-          "command": "llmWorkspace.selectAllInBranch",
-          "when": "view == llmWorkspace.branches && viewItem == branchNode",
+          "command": "loadout.selectAllInBranch",
+          "when": "view == loadout.branches && viewItem == branchNode",
           "group": "inline@1"
         },
         {
-          "command": "llmWorkspace.deselectAllInBranch",
-          "when": "view == llmWorkspace.branches && viewItem == branchNode",
+          "command": "loadout.deselectAllInBranch",
+          "when": "view == loadout.branches && viewItem == branchNode",
           "group": "inline@2"
         }
       ]
     },
     "configuration": {
-      "title": "LLM Workspace",
+      "title": "Loadout",
       "properties": {
-        "llmWorkspace.workspaceRoot": {
+        "loadout.workspaceRoot": {
           "type": "string",
           "default": "",
-          "description": "Absolute path to the llm-workspace tooling repo (a checkout containing a repo/ dir on each of its branches). Leave empty to auto-detect from the open workspace folders."
+          "description": "Absolute path to the loadout tooling repo (a checkout containing a repo/ dir on each of its branches). Leave empty to auto-detect from the open workspace folders."
         },
-        "llmWorkspace.repoRoot": {
+        "loadout.repoRoot": {
           "type": "string",
           "default": "",
           "description": "Absolute path to the target project repo, where linked files land. Leave empty to use the first workspace folder."

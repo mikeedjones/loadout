@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { GitFixture } from '../../test/gitFixture';
-import { LlmWorkspaceCore } from './workspace';
+import { LoadoutCore } from './workspace';
 import { WorkspaceEvent } from './types';
 
-function core(fx: GitFixture, extra: Partial<{ dryRun: boolean; force: boolean }> = {}): LlmWorkspaceCore {
-  return new LlmWorkspaceCore({ workspaceDir: fx.workspaceDir, repoRoot: fx.repoDir, ...extra });
+function core(fx: GitFixture, extra: Partial<{ dryRun: boolean; force: boolean }> = {}): LoadoutCore {
+  return new LoadoutCore({ workspaceDir: fx.workspaceDir, repoRoot: fx.repoDir, ...extra });
 }
 
 function eventsOfType<T extends WorkspaceEvent['type']>(
@@ -16,7 +16,7 @@ function eventsOfType<T extends WorkspaceEvent['type']>(
   return events.filter((e): e is Extract<WorkspaceEvent, { type: T }> => e.type === type);
 }
 
-describe('LlmWorkspaceCore', function () {
+describe('LoadoutCore', function () {
   this.timeout(20000);
 
   let fx: GitFixture;
@@ -198,17 +198,17 @@ describe('LlmWorkspaceCore', function () {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
 
     const beforeTree = fx.snapshotRepoTree();
-    const beforeSelection = fx.readIfExists(path.join(fx.workspaceDir, '.llm-workspace.selection'));
-    const beforeManifest = fx.readIfExists(path.join(fx.workspaceDir, '.llm-workspace.manifest'));
-    const beforeWorktrees = fs.existsSync(path.join(fx.workspaceDir, '.llm-workspace', 'worktrees'));
+    const beforeSelection = fx.readIfExists(path.join(fx.workspaceDir, '.loadout.selection'));
+    const beforeManifest = fx.readIfExists(path.join(fx.workspaceDir, '.loadout.manifest'));
+    const beforeWorktrees = fs.existsSync(path.join(fx.workspaceDir, '.loadout', 'worktrees'));
 
     const { events } = await core(fx, { dryRun: true }).enable('branchA');
     assert.ok(eventsOfType(events, 'DRY').length > 0);
 
     assert.deepEqual(fx.snapshotRepoTree(), beforeTree);
-    assert.equal(fx.readIfExists(path.join(fx.workspaceDir, '.llm-workspace.selection')), beforeSelection);
-    assert.equal(fx.readIfExists(path.join(fx.workspaceDir, '.llm-workspace.manifest')), beforeManifest);
-    assert.equal(fs.existsSync(path.join(fx.workspaceDir, '.llm-workspace', 'worktrees')), beforeWorktrees);
+    assert.equal(fx.readIfExists(path.join(fx.workspaceDir, '.loadout.selection')), beforeSelection);
+    assert.equal(fx.readIfExists(path.join(fx.workspaceDir, '.loadout.manifest')), beforeManifest);
+    assert.equal(fs.existsSync(path.join(fx.workspaceDir, '.loadout', 'worktrees')), beforeWorktrees);
   });
 
   it('skips a selected file with code NOT_GITIGNORED when no root .gitignore glob matches it, and fixGitignore + relink resolves it', async () => {
@@ -279,7 +279,7 @@ describe('LlmWorkspaceCore', function () {
     // itself (the literal "<AGENTS>/notes.txt" path looked up in the
     // worktree) has none — covers the guard's dest-side check independently
     // of the src-side one.
-    const c = new LlmWorkspaceCore({ workspaceDir: fx.workspaceDir, repoRoot: fx.repoDir, agentsDir: '../evil' });
+    const c = new LoadoutCore({ workspaceDir: fx.workspaceDir, repoRoot: fx.repoDir, agentsDir: '../evil' });
 
     const { events } = await c.enable('branchA', '<AGENTS>/notes.txt');
 

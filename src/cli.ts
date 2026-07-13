@@ -5,7 +5,7 @@
 import * as path from 'path';
 
 import { initTooling } from './core/init';
-import { LlmWorkspaceCore } from './core/workspace';
+import { LoadoutCore } from './core/workspace';
 import { WorkspaceEvent } from './core/types';
 import { USAGE, clashEvents, formatEventLine, formatListResult, formatStatus, summariseEvents } from './format';
 
@@ -147,7 +147,7 @@ function fail(json: boolean, message: string, code = 1): number {
 // patterns and re-runs the same operation once more so the newly-ignored
 // files link immediately.
 async function runSyncOp(
-  core: LlmWorkspaceCore,
+  core: LoadoutCore,
   fixGitignore: boolean,
   op: () => Promise<{ events: WorkspaceEvent[] }>
 ): Promise<{ events: WorkspaceEvent[]; gitignoreAdded?: string[] }> {
@@ -177,7 +177,7 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   if (args.command === 'init') {
-    const workspaceDir = args.workspaceDir || path.join(process.cwd(), 'llm-workspace');
+    const workspaceDir = args.workspaceDir || path.join(process.cwd(), 'loadout');
     const repoRoot = args.repoRoot || process.cwd();
     try {
       const { events } = await initTooling({ workspaceDir, repoRoot, dryRun: args.dryRun });
@@ -190,9 +190,9 @@ export async function main(argv: string[]): Promise<number> {
   const workspaceDir = args.workspaceDir || process.cwd();
   const repoRoot = args.repoRoot || path.resolve(workspaceDir, '..');
 
-  let core: LlmWorkspaceCore;
+  let core: LoadoutCore;
   try {
-    core = new LlmWorkspaceCore({
+    core = new LoadoutCore({
       workspaceDir,
       repoRoot,
       dryRun: args.dryRun,

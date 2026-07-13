@@ -11,7 +11,7 @@ describe('initTooling', () => {
 
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'init-tooling-test-'));
-    workspaceDir = path.join(root, 'llm-workspace');
+    workspaceDir = path.join(root, 'loadout');
     repoRoot = path.join(root, 'target-repo');
     fs.mkdirSync(repoRoot, { recursive: true });
   });
@@ -26,10 +26,10 @@ describe('initTooling', () => {
       '# AGENTS.md\n'
     );
     const gitignore = fs.readFileSync(path.join(repoRoot, '.gitignore'), 'utf8');
-    assert.match(gitignore, /\.llm-workspace\//);
-    assert.match(gitignore, /\.llm-workspace\.selection/);
-    assert.match(gitignore, /\.llm-workspace\.manifest/);
-    assert.match(gitignore, /\.llm-workspace\.current/);
+    assert.match(gitignore, /\.loadout\//);
+    assert.match(gitignore, /\.loadout\.selection/);
+    assert.match(gitignore, /\.loadout\.manifest/);
+    assert.match(gitignore, /\.loadout\.current/);
     assert.ok(events.length > 0);
   });
 

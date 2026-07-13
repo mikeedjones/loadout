@@ -1,4 +1,4 @@
-// LlmWorkspaceCore: the orchestrator. Every branch's files are read from an
+// LoadoutCore: the orchestrator. Every branch's files are read from an
 // on-demand git worktree, so files from any number of branches can be linked
 // in side by side. Which files are linked is tracked as an explicit
 // selection, independent of any one branch's checkout.
@@ -61,7 +61,7 @@ function resolveInsideRoot(root: string, rel: string): string | undefined {
   return resolved.startsWith(resolvedRoot + path.sep) ? resolved : undefined;
 }
 
-export class LlmWorkspaceCore {
+export class LoadoutCore {
   readonly workspaceDir: string;
   readonly repoRoot: string;
   private readonly dryRun: boolean;

@@ -1,4 +1,4 @@
-// Scratch git fixture shared by the core module specs and the bin/llm-workspace
+// Scratch git fixture shared by the core module specs and the bin/loadout
 // integration suite: a "tooling repo" (workspaceDir) with branches carrying
 // files under repo/, plus a target repo (repoDir) with a root .gitignore that
 // covers the usual .claude/CLAUDE.md destinations.
@@ -24,8 +24,8 @@ export class GitFixture {
   repoDir: string;
 
   constructor() {
-    this.root = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-workspace-test-'));
-    this.workspaceDir = path.join(this.root, 'llm-workspace');
+    this.root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadout-test-'));
+    this.workspaceDir = path.join(this.root, 'loadout');
     this.repoDir = path.join(this.root, 'target-repo');
     fs.mkdirSync(this.workspaceDir);
     fs.mkdirSync(this.repoDir);
@@ -42,7 +42,7 @@ export class GitFixture {
   }
 
   // Adds a branch off primary with the given repo/-relative files, then
-  // returns to primary — mirrors how a real llm-workspace branch is built.
+  // returns to primary — mirrors how a real loadout branch is built.
   addBranch(name: string, files: Record<string, string>): void {
     sh('git', ['checkout', '-q', '-b', name], this.workspaceDir);
     for (const [rel, content] of Object.entries(files)) {
@@ -56,7 +56,7 @@ export class GitFixture {
   }
 
   worktreePath(branch: string): string {
-    return path.join(this.workspaceDir, '.llm-workspace', 'worktrees', branch);
+    return path.join(this.workspaceDir, '.loadout', 'worktrees', branch);
   }
 
   worktreeList(): string {

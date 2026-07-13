@@ -1,6 +1,6 @@
-# LLM Workspace (VS Code extension)
+# Loadout (VS Code extension)
 
-A visual control panel for `llm-workspace`, that
+A visual control panel for `loadout`, that
 symlinks developer-specific files — agent definitions, skills, prompts — from branches of
 a separate "tooling" repo into your project. It shows the active file selection, lets you
 browse any branch and toggle individual `skills/CLAUDE.md` files on or off — mixing files
@@ -8,18 +8,18 @@ from multiple branches at once — and provides quick access to link/clean.
 
 ## Usage
 
-Clone your tooling repo into a gitignored folder called `llm-workspace` in the root of
+Clone your tooling repo into a gitignored folder called `loadout` in the root of
 your project:
 
 ```bash
-git clone <your-tooling-repo-url> llm-workspace/
+git clone <your-tooling-repo-url> loadout/
 ```
 
-Then add `.md` files, skills, and other LLM-support content to `llm-workspace/repo`. The
+Then add `.md` files, skills, and other LLM-support content to `loadout/repo`. The
 `repo/` layout mirrors your project's root, e.g.:
 
 ```
-llm-workspace/
+loadout/
 ├── repo/
 │   ├── <AGENTS>
 |   |   └── AGENTS.md # root-level AGENTS.md — remapped to ./CLAUDE.md
@@ -35,17 +35,17 @@ llm-workspace/
 └── ...
 ```
 
-Don't have a tooling repo yet? Run **LLM Workspace: Initialize…** (or `llm-workspace init`
+Don't have a tooling repo yet? Run **Loadout: Initialize…** (or `loadout init`
 from a terminal) to scaffold one — see "init: scaffolding a new tooling repo" below.
 
 The extension automatically detects the tooling repo and your project's root by their
 structural shape (a git repo where some branch has a root `repo/` dir, checked out as a
-nested `llm-workspace` folder or opened directly) and shows the active selection in the
+nested `loadout` folder or opened directly) and shows the active selection in the
 sidebar. Click a file to open it, or use the toolbar actions to link, clean, or refresh.
 
 Which files are linked is tracked as an explicit **selection**, independent of any one
 branch's checkout — files from any number of branches can be active side by side, and
-each is read from that branch via an on-demand git worktree (`.llm-workspace/worktrees/`).
+each is read from that branch via an on-demand git worktree (`.loadout/worktrees/`).
 There's exactly one way to change what's selected: **Browse branches** in the sidebar,
 where you expand any branch and tick individual files on or off, or use the per-branch
 select-all/deselect-all icons for the whole-branch case. A fresh clone starts with
@@ -61,8 +61,8 @@ would remap to the same `CLAUDE.md`. This is detected before anything is written
 - **Neither file is linked.** The tool never silently picks a winner — both sides
   of the clash are left unlinked (an existing link at that path is removed, not
   overwritten with a guess) until you resolve it.
-- **It's reported as `CONFLICT <dest> (branchA:srcA, branchB:srcB)`** in the LLM
-  Workspace output channel, naming exactly which two selections collided.
+- **It's reported as `CONFLICT <dest> (branchA:srcA, branchB:srcB)`** in the
+  Loadout output channel, naming exactly which two selections collided.
 - **The sidebar flags it too**: an entry in **Selection** that's ticked but not
   actually linked because of a real clash shows a warning icon, with a
   tooltip pointing at it. (A ticked-but-unlinked entry for any other reason —
@@ -72,7 +72,7 @@ would remap to the same `CLAUDE.md`. This is detected before anything is written
   in a clash also shows a warning-styled notification instead of the usual
   "done" message.
 - **To resolve it**, untick one of the two conflicting entries (in Selection or
-  under Browse branches) — or run `llm-workspace disable <branch> <src>` from
+  under Browse branches) — or run `loadout disable <branch> <src>` from
   the CLI. The clash disappears and the remaining file links normally on the
   next sync.
 
@@ -87,25 +87,25 @@ path(s) and re-syncs immediately. From the CLI, pass `-g`/`--fix-gitignore` to `
 
 ## Features
 
-- **Sidebar** (Activity Bar → _LLM Workspace_) — two separate panels, stacked
+- **Sidebar** (Activity Bar → _Loadout_) — two separate panels, stacked
   vertically, each with its own independent expand/collapse state:
   - **Selection** — every currently-selected file, with its source branch and
     path shown as a description. Click to open it; untick its checkbox to
-    disable it (`llm-workspace disable <branch> <src>`). A file that's ticked
+    disable it (`loadout disable <branch> <src>`). A file that's ticked
     but shows a warning icon instead of opening is a clash — see below. Its
     title bar also has the 🚀 **Initialize…** action (see below). If the
     tooling/target repo can't be resolved, this panel (and Browse branches)
     shows the error directly — click it to open the full message in the
     output channel.
   - **Browse branches** — expand any branch to see its files; ticking one
-    enables it (`llm-workspace enable <branch> <src>`) alongside whatever
+    enables it (`loadout enable <branch> <src>`) alongside whatever
     else is already selected, from that branch or any other. This is the
     only way to change the selection — there's no separate "switch branch"
     action that replaces it wholesale. Hover a branch row for two icons: ✓✓
     **select all** enables every file in that branch in one go
-    (`llm-workspace enable <branch>`, no src — merged into the existing
+    (`loadout enable <branch>`, no src — merged into the existing
     selection), and ✗✗ **deselect all** removes every currently-selected
-    file from that branch (`llm-workspace disable <branch>`, no src),
+    file from that branch (`loadout disable <branch>`, no src),
     leaving other branches' selections alone. Use the filter icon (🔍) in
     the panel's title bar to narrow the branch list by name — handy once
     there are more than a handful; the ⊘ icon next to it clears the filter.
@@ -116,40 +116,40 @@ path(s) and re-syncs immediately. From the CLI, pass `-g`/`--fix-gitignore` to `
 - **Status bar**: click it for the actions quick-pick (Link, Link (dry run),
   Clean, Refresh, Show output).
 - **Command Palette**: every action above, plus **Link (force)**, is also
-  registered as an `LLM Workspace: …` command.
-- All output is streamed to the **LLM Workspace** output channel.
+  registered as a `Loadout: …` command.
+- All output is streamed to the **Loadout** output channel.
 
 ## Settings
 
 | Setting                      | Default   | Meaning                                                                                                                     |
 | ----------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `llmWorkspace.workspaceRoot`  | _(empty)_ | Absolute path to the tooling repo (a checkout with a `repo/` dir on each branch). Empty ⇒ auto-detected from the open workspace folders. |
-| `llmWorkspace.repoRoot`       | _(empty)_ | Absolute path to the target project repo, where linked files land. Empty ⇒ first workspace folder.                          |
+| `loadout.workspaceRoot`  | _(empty)_ | Absolute path to the tooling repo (a checkout with a `repo/` dir on each branch). Empty ⇒ auto-detected from the open workspace folders. |
+| `loadout.repoRoot`       | _(empty)_ | Absolute path to the target project repo, where linked files land. Empty ⇒ first workspace folder.                          |
 
 ## CLI
 
-`bin/llm-workspace` also works standalone from a terminal — the extension calls the same
+`bin/loadout` also works standalone from a terminal — the extension calls the same
 logic in-process, but you don't need the extension to use it.
 
 ```
 Usage:
-  llm-workspace enable  <branch> [src]  [opts]   add one file to the
+  loadout enable  <branch> [src]  [opts]   add one file to the
                                                   selection (every file in
                                                   <branch> if [src] is
                                                   omitted), then sync
-  llm-workspace disable <branch> [src]  [opts]   remove one file from the
+  loadout disable <branch> [src]  [opts]   remove one file from the
                                                   selection (every selected
                                                   file in <branch> if [src]
                                                   is omitted), then sync
-  llm-workspace link            [opts]   re-sync symlinks from the current
+  loadout link            [opts]   re-sync symlinks from the current
                                           selection
-  llm-workspace list    <branch>         list a branch's files and whether
+  loadout list    <branch>         list a branch's files and whether
                                           each is enabled
-  llm-workspace clean           [opts]   remove all links we created
-  llm-workspace status                   show the current selection and
+  loadout clean           [opts]   remove all links we created
+  loadout status                   show the current selection and
                                           linked files
-  llm-workspace init             [opts]   scaffold a new tooling repo
-  llm-workspace help
+  loadout init             [opts]   scaffold a new tooling repo
+  loadout help
 ```
 
 There's no `switch` command and no notion of a single "current branch" — enable/disable
@@ -165,8 +165,8 @@ above).
 
 ### `init`: scaffolding a new tooling repo
 
-`llm-workspace init` (run from your project's root) sets up a tooling repo at
-`./llm-workspace` — `git init`s it if it isn't already a repo, creates
+`loadout init` (run from your project's root) sets up a tooling repo at
+`./loadout` — `git init`s it if it isn't already a repo, creates
 `repo/<AGENTS>/AGENTS.md` if `repo/` doesn't already exist (never overwrites), and adds
 the tool's internal state-file patterns to your project's root `.gitignore`. It's
 idempotent and leaves everything uncommitted — review and commit the scaffolded files
@@ -176,7 +176,7 @@ yourself. `-w`/`-r` work the same as elsewhere if you want a non-default layout.
 
 The extension (`src/`) and the CLI it runs in-process (`src/cli.ts`, `src/core/`) are
 both TypeScript, compiled together to `out/` — the `.vsix` only ever bundles the compiled
-output, never `src/`. `bin/llm-workspace` is a small hand-written stub that just invokes
+output, never `src/`. `bin/loadout` is a small hand-written stub that just invokes
 the compiled CLI; it isn't itself compiled from TypeScript.
 
 ```bash
@@ -184,7 +184,7 @@ npm install        # once
 npm test           # compiles first (pretest), then runs unit tests for
                     # core/format/cli logic (src/**/*.spec.ts) plus
                     # integration tests that spawn the compiled
-                    # bin/llm-workspace against scratch git fixtures
+                    # bin/loadout against scratch git fixtures
                     # (test/**/*.spec.ts)
 npm run compile     # or `npm run watch` while iterating
 ```
@@ -192,8 +192,8 @@ npm run compile     # or `npm run watch` while iterating
 ### Build & install
 
 ```bash
-npx --yes @vscode/vsce package --allow-missing-repository --skip-license -o llm-workspace.vsix
-code --install-extension llm-workspace.vsix --force
+npx --yes @vscode/vsce package --allow-missing-repository --skip-license -o loadout.vsix
+code --install-extension loadout.vsix --force
 ```
 
 Packaging runs `npm run compile` automatically (via `vscode:prepublish`), so

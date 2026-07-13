@@ -6,7 +6,7 @@
 // scaffolding files appearing as untracked changes for the user to review
 // and commit themselves is safer than an auto-commit.
 //
-// Not a LlmWorkspaceCore method, since workspaceDir may not exist yet — the
+// Not a LoadoutCore method, since workspaceDir may not exist yet — the
 // constructor's existing-path validation doesn't apply here.
 
 import * as fs from 'fs';
@@ -17,10 +17,10 @@ import { ensurePatterns } from './gitignore';
 import { WorkspaceEvent } from './types';
 
 const STATE_FILE_PATTERNS = [
-  '.llm-workspace/',
-  '.llm-workspace.selection',
-  '.llm-workspace.manifest',
-  '.llm-workspace.current',
+  '.loadout/',
+  '.loadout.selection',
+  '.loadout.manifest',
+  '.loadout.current',
 ];
 
 export interface InitToolingOptions {

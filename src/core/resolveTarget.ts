@@ -26,7 +26,7 @@ export interface ResolveTargetInput {
 //   - repoRoot:     the target project repo the symlinks land in
 // Both can be overridden via settings; otherwise we look at the open
 // workspace folders, checking (in priority order):
-//   1. a nested `<folder>/llm-workspace` git repo — the common layout, where
+//   1. a nested `<folder>/loadout` git repo — the common layout, where
 //      you open your actual project folder and the tooling repo is checked
 //      out as a subfolder inside it
 //   2. the tooling repo opened directly as a workspace folder, detected by
@@ -43,7 +43,7 @@ export async function resolveTarget(input: ResolveTargetInput): Promise<Target> 
   let repoRootFromNesting: string | undefined;
   if (!workspaceDir) {
     for (const r of roots) {
-      const nested = path.join(r, 'llm-workspace');
+      const nested = path.join(r, 'loadout');
       if (fs.existsSync(path.join(nested, '.git'))) {
         workspaceDir = nested;
         repoRootFromNesting = r;

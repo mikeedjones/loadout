@@ -168,7 +168,7 @@ export async function writeTreeFromEntries(
 ): Promise<string> {
   const tmpIndex = path.join(
     os.tmpdir(),
-    `llm-workspace-index-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    `loadout-index-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`
   );
   const env = { ...process.env, GIT_INDEX_FILE: tmpIndex };
   try {

@@ -1,4 +1,4 @@
-// Integration tests for bin/llm-workspace itself: this suite spawns the real
+// Integration tests for bin/loadout itself: this suite spawns the real
 // compiled binary (a thin stub over out/cli.js — see package.json's pretest)
 // against scratch git fixtures, formalizing the manual scratch-repo
 // verification used while developing the selection/worktree/clash-handling
@@ -14,7 +14,7 @@ import { GitFixture } from './gitFixture';
 // than __dirname, since that global isn't available if this file ends up
 // loaded as an ES module (Node's module-system choice for a lone .ts file
 // run outside a bundler is otherwise not something to rely on).
-const SCRIPT = path.resolve(process.cwd(), 'bin', 'llm-workspace');
+const SCRIPT = path.resolve(process.cwd(), 'bin', 'loadout');
 
 interface RunResult {
   stdout: string;
@@ -27,7 +27,7 @@ function run(fx: GitFixture, args: string[]): RunResult {
   return { stdout: res.stdout || '', stderr: res.stderr || '', status: res.status };
 }
 
-describe('bin/llm-workspace (integration)', function () {
+describe('bin/loadout (integration)', function () {
   // Each test spawns several git/worktree processes; give it more room than
   // mocha's 2s default.
   this.timeout(20000);
@@ -96,7 +96,7 @@ describe('bin/llm-workspace (integration)', function () {
     assert.ok(fs.lstatSync(path.join(fx.repoDir, 'scripts', 'CLAUDE.md')).isSymbolicLink());
     assert.ok(fs.lstatSync(path.join(fx.repoDir, 'frontend', 'CLAUDE.md')).isSymbolicLink());
 
-    const selection = fx.readIfExists(path.join(fx.workspaceDir, '.llm-workspace.selection')) || '';
+    const selection = fx.readIfExists(path.join(fx.workspaceDir, '.loadout.selection')) || '';
     assert.match(selection, /branchA\tAGENTS\.md/);
     assert.match(selection, /branchB\tscripts\/AGENTS\.md/);
     assert.match(selection, /branchB\tfrontend\/AGENTS\.md/);
@@ -120,7 +120,7 @@ describe('bin/llm-workspace (integration)', function () {
     assert.equal(fs.existsSync(path.join(fx.repoDir, 'scripts', 'CLAUDE.md')), false);
     assert.equal(fs.existsSync(path.join(fx.repoDir, 'frontend', 'CLAUDE.md')), false);
 
-    const selection = fx.readIfExists(path.join(fx.workspaceDir, '.llm-workspace.selection')) || '';
+    const selection = fx.readIfExists(path.join(fx.workspaceDir, '.loadout.selection')) || '';
     assert.match(selection, /branchA\tAGENTS\.md/);
     assert.doesNotMatch(selection, /branchB/);
   });
@@ -179,7 +179,7 @@ describe('bin/llm-workspace (integration)', function () {
     assert.equal(cleaned.status, 0);
     assert.equal(fs.existsSync(path.join(fx.repoDir, 'CLAUDE.md')), false);
 
-    const selectionAfterClean = fx.readIfExists(path.join(fx.workspaceDir, '.llm-workspace.selection'));
+    const selectionAfterClean = fx.readIfExists(path.join(fx.workspaceDir, '.loadout.selection'));
     assert.match(selectionAfterClean || '', /branchA/);
 
     // The selected file is unlinked here for a totally mundane reason (we
@@ -215,18 +215,18 @@ describe('bin/llm-workspace (integration)', function () {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
 
     const beforeTree = fx.snapshotRepoTree();
-    const beforeSelection = fx.readIfExists(path.join(fx.workspaceDir, '.llm-workspace.selection'));
-    const beforeManifest = fx.readIfExists(path.join(fx.workspaceDir, '.llm-workspace.manifest'));
-    const beforeWorktrees = fs.existsSync(path.join(fx.workspaceDir, '.llm-workspace', 'worktrees'));
+    const beforeSelection = fx.readIfExists(path.join(fx.workspaceDir, '.loadout.selection'));
+    const beforeManifest = fx.readIfExists(path.join(fx.workspaceDir, '.loadout.manifest'));
+    const beforeWorktrees = fs.existsSync(path.join(fx.workspaceDir, '.loadout', 'worktrees'));
 
     const res = run(fx, ['-n', 'enable', 'branchA']);
     assert.equal(res.status, 0);
     assert.match(res.stdout, /DRY/);
 
     assert.deepEqual(fx.snapshotRepoTree(), beforeTree);
-    assert.equal(fx.readIfExists(path.join(fx.workspaceDir, '.llm-workspace.selection')), beforeSelection);
-    assert.equal(fx.readIfExists(path.join(fx.workspaceDir, '.llm-workspace.manifest')), beforeManifest);
-    assert.equal(fs.existsSync(path.join(fx.workspaceDir, '.llm-workspace', 'worktrees')), beforeWorktrees);
+    assert.equal(fx.readIfExists(path.join(fx.workspaceDir, '.loadout.selection')), beforeSelection);
+    assert.equal(fx.readIfExists(path.join(fx.workspaceDir, '.loadout.manifest')), beforeManifest);
+    assert.equal(fs.existsSync(path.join(fx.workspaceDir, '.loadout', 'worktrees')), beforeWorktrees);
   });
 
   it('-j/--json prints exactly one JSON value on stdout for status', () => {

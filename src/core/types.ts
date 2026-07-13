@@ -1,4 +1,4 @@
-// Shared data shapes for the llm-workspace core, consumed by both the CLI
+// Shared data shapes for the loadout core, consumed by both the CLI
 // (src/cli.ts) and the extension (src/extension.ts). No `vscode` import here
 // on purpose — this module tree has to work standalone from a terminal.
 

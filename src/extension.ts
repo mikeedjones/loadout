@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 
-import { LlmWorkspaceCore } from './core/workspace';
+import { LoadoutCore } from './core/workspace';
 import { initTooling } from './core/init';
 import { resolveTarget as resolveTargetCore, Target } from './core/resolveTarget';
 import { ListEntry, SelectionEntry, StatusResult, WorkspaceEvent } from './core/types';
@@ -26,7 +26,7 @@ function logLine(line: unknown): void {
 //   - repoRoot:     the target project repo the symlinks land in
 // Both can be overridden via settings; otherwise we look at the open
 // workspace folders, checking (in priority order):
-//   1. a nested `<folder>/llm-workspace` git repo — the common layout, where
+//   1. a nested `<folder>/loadout` git repo — the common layout, where
 //      you open your actual project folder and the tooling repo is checked
 //      out as a subfolder inside it
 //   2. the tooling repo opened directly as a workspace folder, detected by
@@ -34,7 +34,7 @@ function logLine(line: unknown): void {
 //      rather than any hardcoded project name
 // ---------------------------------------------------------------------------
 function getConfig(): vscode.WorkspaceConfiguration {
-  return vscode.workspace.getConfiguration('llmWorkspace');
+  return vscode.workspace.getConfiguration('loadout');
 }
 
 async function resolveTarget(): Promise<Target> {
@@ -46,10 +46,10 @@ async function resolveTarget(): Promise<Target> {
   });
 }
 
-function getCore(t: Target, opts: { dryRun?: boolean; force?: boolean } = {}): LlmWorkspaceCore | undefined {
+function getCore(t: Target, opts: { dryRun?: boolean; force?: boolean } = {}): LoadoutCore | undefined {
   if (!t.workspaceDir || !t.repoRoot) return undefined;
   try {
-    return new LlmWorkspaceCore({ workspaceDir: t.workspaceDir, repoRoot: t.repoRoot, ...opts });
+    return new LoadoutCore({ workspaceDir: t.workspaceDir, repoRoot: t.repoRoot, ...opts });
   } catch {
     return undefined;
   }
@@ -69,17 +69,17 @@ interface OpResult {
 
 async function runOp(
   opts: { dryRun?: boolean; force?: boolean },
-  fn: (core: LlmWorkspaceCore) => Promise<{ events: WorkspaceEvent[] }>
+  fn: (core: LoadoutCore) => Promise<{ events: WorkspaceEvent[] }>
 ): Promise<OpResult> {
   const t = await resolveTarget();
   const core = getCore(t, opts);
   if (!core) {
-    logLine('! could not resolve the llm-workspace tooling repo (a git repo with a repo/ dir on some branch).');
+    logLine('! could not resolve the loadout tooling repo (a git repo with a repo/ dir on some branch).');
     return {
       events: [],
       failed: true,
       notFound: true,
-      errorMessage: 'Open the llm-workspace tooling repo, or set llmWorkspace.workspaceRoot.',
+      errorMessage: 'Open the loadout tooling repo, or set loadout.workspaceRoot.',
     };
   }
   try {
@@ -109,8 +109,8 @@ async function runOp(
 
 // vscode.TreeItem has no room for our own metadata, so we hang it off a thin
 // subclass instead of stapling an ad hoc property onto a plain TreeItem.
-class LlmTreeItem extends vscode.TreeItem {
-  llmWorkspace?: { branch: string; srcRel: string };
+class LoadoutTreeItem extends vscode.TreeItem {
+  loadout?: { branch: string; srcRel: string };
 }
 
 type ProviderStatus = StatusResult & { error?: string };
@@ -129,7 +129,7 @@ const state: { status: ProviderStatus; branches: string[] } = {
 function errorTreeItem(message: string): vscode.TreeItem {
   const item = new vscode.TreeItem(message, vscode.TreeItemCollapsibleState.None);
   item.iconPath = new vscode.ThemeIcon('warning');
-  item.command = { command: 'llmWorkspace.showOutput', title: 'Show output' };
+  item.command = { command: 'loadout.showOutput', title: 'Show output' };
   return item;
 }
 
@@ -168,16 +168,16 @@ class SelectionProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
     const clashing = new Set(state.status.clashes || []);
     return selection.map((entry: SelectionEntry) => {
       const isLinked = linked.has(entry.destRel);
-      const item = new LlmTreeItem(entry.destRel, vscode.TreeItemCollapsibleState.None);
+      const item = new LoadoutTreeItem(entry.destRel, vscode.TreeItemCollapsibleState.None);
       const dest = path.join(repoRoot, entry.destRel);
       item.description = `${entry.branch}:${entry.srcRel}`;
       item.checkboxState = vscode.TreeItemCheckboxState.Checked;
-      item.llmWorkspace = { branch: entry.branch, srcRel: entry.srcRel };
+      item.loadout = { branch: entry.branch, srcRel: entry.srcRel };
       if (isLinked) {
         item.iconPath = new vscode.ThemeIcon('file-symlink-file');
         item.resourceUri = vscode.Uri.file(dest);
         item.tooltip = `${dest}\nfrom ${entry.branch}:${entry.srcRel}`;
-        item.command = { command: 'llmWorkspace.openLinkedFile', title: 'Open', arguments: [dest] };
+        item.command = { command: 'loadout.openLinkedFile', title: 'Open', arguments: [dest] };
       } else if (clashing.has(entry.destRel)) {
         item.iconPath = new vscode.ThemeIcon('warning', new vscode.ThemeColor('problemsWarningIcon.foreground'));
         item.tooltip =
@@ -221,12 +221,12 @@ class BranchesProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
         const { entries } = await core.list(branch);
         for (const entry of entries as ListEntry[]) {
           if (entry.state === 'SKIP') continue;
-          const item = new LlmTreeItem(entry.srcRel, vscode.TreeItemCollapsibleState.None);
+          const item = new LoadoutTreeItem(entry.srcRel, vscode.TreeItemCollapsibleState.None);
           item.description = entry.destRel;
           item.iconPath = new vscode.ThemeIcon('file');
           item.checkboxState =
             entry.state === 'ON' ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked;
-          item.llmWorkspace = { branch, srcRel: entry.srcRel };
+          item.loadout = { branch, srcRel: entry.srcRel };
           items.push(item);
         }
       } catch (err: any) {
@@ -243,7 +243,7 @@ class BranchesProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
 
   getChildren(element?: vscode.TreeItem): vscode.ProviderResult<vscode.TreeItem[]> {
     if (element) {
-      const branch = (element as LlmTreeItem).llmWorkspace?.branch;
+      const branch = (element as LoadoutTreeItem).loadout?.branch;
       return branch ? this.loadBranchFiles(branch) : [];
     }
     if (state.status.error) return [errorTreeItem(state.status.error)];
@@ -255,10 +255,10 @@ class BranchesProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
       return [item];
     }
     return names.map((name) => {
-      const item = new LlmTreeItem(name, vscode.TreeItemCollapsibleState.Collapsed);
+      const item = new LoadoutTreeItem(name, vscode.TreeItemCollapsibleState.Collapsed);
       item.iconPath = new vscode.ThemeIcon('git-branch');
       item.contextValue = 'branchNode'; // matches the view/item/context "select all" menu entry
-      item.llmWorkspace = { branch: name, srcRel: '' };
+      item.loadout = { branch: name, srcRel: '' };
       return item;
     });
   }
@@ -270,7 +270,7 @@ async function reloadAll(): Promise<void> {
   if (!core) {
     state.status = {
       ...EMPTY_STATUS,
-      error: 'Open the llm-workspace tooling repo (a git repo with a repo/ dir on some branch), or set llmWorkspace.workspaceRoot.',
+      error: 'Open the loadout tooling repo (a git repo with a repo/ dir on some branch), or set loadout.workspaceRoot.',
     };
     state.branches = [];
   } else {
@@ -293,11 +293,11 @@ async function reloadAll(): Promise<void> {
 function updateStatusBar(status: ProviderStatus): void {
   if (!statusBarItem) return;
   if (status.error) {
-    statusBarItem.text = `$(warning) llm-workspace`;
+    statusBarItem.text = `$(warning) loadout`;
     statusBarItem.tooltip = status.error;
   } else {
-    statusBarItem.text = `$(link) llm-workspace`;
-    statusBarItem.tooltip = 'llm-workspace — click for actions';
+    statusBarItem.text = `$(link) loadout`;
+    statusBarItem.tooltip = 'loadout — click for actions';
   }
   statusBarItem.show();
 }
@@ -312,8 +312,8 @@ function withProgress<T>(title: string, task: () => Promise<T>): Thenable<T> {
   );
 }
 
-async function fixGitignoreAndRetry(verb: string, destRels: string[], retry: (core: LlmWorkspaceCore) => Promise<{ events: WorkspaceEvent[] }>): Promise<void> {
-  const res = await withProgress('LLM Workspace: adding to .gitignore…', () =>
+async function fixGitignoreAndRetry(verb: string, destRels: string[], retry: (core: LoadoutCore) => Promise<{ events: WorkspaceEvent[] }>): Promise<void> {
+  const res = await withProgress('Loadout: adding to .gitignore…', () =>
     runOp({}, async (core) => {
       const { added } = await core.fixGitignore(destRels);
       logLine(`added to .gitignore: ${added.join(', ')}`);
@@ -327,7 +327,7 @@ async function fixGitignoreAndRetry(verb: string, destRels: string[], retry: (co
 function reportResult(verb: string, res: OpResult): void {
   if (res.notFound) {
     vscode.window.showErrorMessage(
-      `LLM Workspace: ${res.errorMessage}`,
+      `Loadout: ${res.errorMessage}`,
       'Show output'
     ).then((pick) => {
       if (pick === 'Show output') output.show(true);
@@ -335,7 +335,7 @@ function reportResult(verb: string, res: OpResult): void {
     return;
   }
   if (res.failed) {
-    vscode.window.showErrorMessage(`LLM Workspace: ${verb} failed — ${res.errorMessage || 'see output'}`, 'Show output')
+    vscode.window.showErrorMessage(`Loadout: ${verb} failed — ${res.errorMessage || 'see output'}`, 'Show output')
       .then((p) => { if (p === 'Show output') output.show(true); });
     return;
   }
@@ -347,7 +347,7 @@ function reportResult(verb: string, res: OpResult): void {
   if (notGitignored.length) {
     const noun = notGitignored.length === 1 ? 'file' : 'files';
     vscode.window.showWarningMessage(
-      `LLM Workspace: ${verb} done (${summary}) — ${notGitignored.length} ${noun} skipped (no matching .gitignore pattern).`,
+      `Loadout: ${verb} done (${summary}) — ${notGitignored.length} ${noun} skipped (no matching .gitignore pattern).`,
       'Add to .gitignore & retry', 'Show output'
     ).then((pick) => {
       if (pick === 'Show output') { output.show(true); return; }
@@ -362,11 +362,11 @@ function reportResult(verb: string, res: OpResult): void {
   if (clashes.length) {
     const noun = clashes.length === 1 ? 'clash' : 'clashes';
     vscode.window.showWarningMessage(
-      `LLM Workspace: ${verb} done (${summary}) — ${clashes.length} ${noun} left unlinked, see Selection.`,
+      `Loadout: ${verb} done (${summary}) — ${clashes.length} ${noun} left unlinked, see Selection.`,
       'Show output'
     ).then((p) => { if (p === 'Show output') output.show(true); });
   } else {
-    vscode.window.showInformationMessage(`LLM Workspace: ${verb} done (${summary}).`);
+    vscode.window.showInformationMessage(`Loadout: ${verb} done (${summary}).`);
   }
 }
 
@@ -375,7 +375,7 @@ function reportResult(verb: string, res: OpResult): void {
 // fallback below.
 function selectAllInBranch(branch: string): Thenable<OpResult> {
   return withProgress(
-    `LLM Workspace: selecting all files in ${branch}…`,
+    `Loadout: selecting all files in ${branch}…`,
     () => runOp({}, (core) => core.enable(branch))
   );
 }
@@ -383,12 +383,12 @@ function selectAllInBranch(branch: string): Thenable<OpResult> {
 async function pickBranchForSelectAll(): Promise<string | undefined> {
   const core = getCore(await resolveTarget());
   if (!core) {
-    vscode.window.showErrorMessage('LLM Workspace: no branches found to select files from.');
+    vscode.window.showErrorMessage('Loadout: no branches found to select files from.');
     return undefined;
   }
   const branches = await core.listBranches();
   if (!branches.length) {
-    vscode.window.showErrorMessage('LLM Workspace: no branches found to select files from.');
+    vscode.window.showErrorMessage('Loadout: no branches found to select files from.');
     return undefined;
   }
   return vscode.window.showQuickPick(branches, {
@@ -409,13 +409,13 @@ async function cmdLink(): Promise<void> {
       return;
     }
   }
-  const res = await withProgress('LLM Workspace: linking…', () => runOp({}, (core) => core.link()));
+  const res = await withProgress('Loadout: linking…', () => runOp({}, (core) => core.link()));
   await reloadAll();
   reportResult('link', res);
 }
 
 async function cmdLinkDryRun(): Promise<void> {
-  await withProgress('LLM Workspace: dry-run link…', () => runOp({ dryRun: true }, (core) => core.link()));
+  await withProgress('Loadout: dry-run link…', () => runOp({ dryRun: true }, (core) => core.link()));
   output.show(true);
 }
 
@@ -425,18 +425,18 @@ async function cmdLinkForce(): Promise<void> {
     { modal: true }, 'Force link'
   );
   if (pick !== 'Force link') return;
-  const res = await withProgress('LLM Workspace: force linking…', () => runOp({ force: true }, (core) => core.link()));
+  const res = await withProgress('Loadout: force linking…', () => runOp({ force: true }, (core) => core.link()));
   await reloadAll();
   reportResult('force link', res);
 }
 
 async function cmdClean(): Promise<void> {
   const pick = await vscode.window.showWarningMessage(
-    'Remove every symlink llm-workspace created? Your real files are untouched.',
+    'Remove every symlink loadout created? Your real files are untouched.',
     { modal: true }, 'Clean'
   );
   if (pick !== 'Clean') return;
-  const res = await withProgress('LLM Workspace: cleaning…', () => runOp({}, (core) => core.clean()));
+  const res = await withProgress('Loadout: cleaning…', () => runOp({}, (core) => core.clean()));
   await reloadAll();
   reportResult('clean', res);
 }
@@ -447,31 +447,31 @@ async function cmdOpenLinkedFile(dest: string): Promise<void> {
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(dest));
     await vscode.window.showTextDocument(doc, { preview: true });
   } catch (err: any) {
-    vscode.window.showErrorMessage(`LLM Workspace: could not open ${dest} — ${err.message}`);
+    vscode.window.showErrorMessage(`Loadout: could not open ${dest} — ${err.message}`);
   }
 }
 
 async function cmdActionsMenu(): Promise<void> {
   const items = [
-    { label: '$(link) Link', cmd: 'llmWorkspace.link' },
-    { label: '$(eye) Link (dry run)', cmd: 'llmWorkspace.linkDryRun' },
-    { label: '$(trash) Clean', cmd: 'llmWorkspace.clean' },
-    { label: '$(close-all) Deselect all', cmd: 'llmWorkspace.deselectAll' },
-    { label: '$(git-branch) Consolidate selection into branch…', cmd: 'llmWorkspace.consolidate' },
-    { label: '$(refresh) Refresh', cmd: 'llmWorkspace.refresh' },
-    { label: '$(output) Show output', cmd: 'llmWorkspace.showOutput' },
+    { label: '$(link) Link', cmd: 'loadout.link' },
+    { label: '$(eye) Link (dry run)', cmd: 'loadout.linkDryRun' },
+    { label: '$(trash) Clean', cmd: 'loadout.clean' },
+    { label: '$(close-all) Deselect all', cmd: 'loadout.deselectAll' },
+    { label: '$(git-branch) Consolidate selection into branch…', cmd: 'loadout.consolidate' },
+    { label: '$(refresh) Refresh', cmd: 'loadout.refresh' },
+    { label: '$(output) Show output', cmd: 'loadout.showOutput' },
   ];
-  const pick = await vscode.window.showQuickPick(items, { placeHolder: 'LLM Workspace actions' });
+  const pick = await vscode.window.showQuickPick(items, { placeHolder: 'Loadout actions' });
   if (pick) vscode.commands.executeCommand(pick.cmd);
 }
 
-async function cmdToggleFile(item: LlmTreeItem): Promise<void> {
-  const meta = item.llmWorkspace;
+async function cmdToggleFile(item: LoadoutTreeItem): Promise<void> {
+  const meta = item.loadout;
   if (!meta) return;
   const enabling = item.checkboxState === vscode.TreeItemCheckboxState.Checked;
   const action = enabling ? 'enable' : 'disable';
   const res = await withProgress(
-    `LLM Workspace: ${enabling ? 'enabling' : 'disabling'} ${meta.srcRel}…`,
+    `Loadout: ${enabling ? 'enabling' : 'disabling'} ${meta.srcRel}…`,
     () => runOp({}, (core) => (enabling ? core.enable(meta.branch, meta.srcRel) : core.disable(meta.branch, meta.srcRel)))
   );
   await reloadAll();
@@ -481,8 +481,8 @@ async function cmdToggleFile(item: LlmTreeItem): Promise<void> {
 // Selects every file in one branch — `enable <branch>` with no src — merged
 // into whatever else is already selected. Triggered by the inline icon on a
 // branch row.
-async function cmdSelectAllInBranch(item: LlmTreeItem): Promise<void> {
-  const branch = item?.llmWorkspace?.branch;
+async function cmdSelectAllInBranch(item: LoadoutTreeItem): Promise<void> {
+  const branch = item?.loadout?.branch;
   if (!branch) return;
   const res = await selectAllInBranch(branch);
   await reloadAll();
@@ -491,11 +491,11 @@ async function cmdSelectAllInBranch(item: LlmTreeItem): Promise<void> {
 
 // Deselects every currently-selected file from one branch — `disable
 // <branch>` with no src — leaving other branches' selections untouched.
-async function cmdDeselectAllInBranch(item: LlmTreeItem): Promise<void> {
-  const branch = item?.llmWorkspace?.branch;
+async function cmdDeselectAllInBranch(item: LoadoutTreeItem): Promise<void> {
+  const branch = item?.loadout?.branch;
   if (!branch) return;
   const res = await withProgress(
-    `LLM Workspace: deselecting all files in ${branch}…`,
+    `Loadout: deselecting all files in ${branch}…`,
     () => runOp({}, (core) => core.disable(branch))
   );
   await reloadAll();
@@ -509,11 +509,11 @@ async function cmdDeselectAllInBranch(item: LlmTreeItem): Promise<void> {
 async function cmdDeselectAll(): Promise<void> {
   if (!(state.status.selection || []).length) return;
   const pick = await vscode.window.showWarningMessage(
-    'Deselect every file and remove every link llm-workspace created?',
+    'Deselect every file and remove every link loadout created?',
     { modal: true }, 'Deselect all'
   );
   if (pick !== 'Deselect all') return;
-  const res = await withProgress('LLM Workspace: deselecting all…', () => runOp({}, (core) => core.disableAll()));
+  const res = await withProgress('Loadout: deselecting all…', () => runOp({}, (core) => core.disableAll()));
   await reloadAll();
   reportResult('deselect all', res);
 }
@@ -525,7 +525,7 @@ async function cmdDeselectAll(): Promise<void> {
 async function cmdConsolidate(): Promise<void> {
   const linked = new Set(state.status.linkedFiles || []);
   if (!(state.status.selection || []).some((e) => linked.has(e.destRel))) {
-    vscode.window.showWarningMessage('LLM Workspace: nothing is currently linked — select and link some files first.');
+    vscode.window.showWarningMessage('Loadout: nothing is currently linked — select and link some files first.');
     return;
   }
 
@@ -536,7 +536,7 @@ async function cmdConsolidate(): Promise<void> {
   });
   if (!name) return;
 
-  const res = await withProgress(`LLM Workspace: consolidating into ${name}…`, () => runOp({}, (core) => core.consolidate(name)));
+  const res = await withProgress(`Loadout: consolidating into ${name}…`, () => runOp({}, (core) => core.consolidate(name)));
   await reloadAll();
   reportConsolidateResult(res, name);
 }
@@ -551,13 +551,13 @@ function reportConsolidateResult(res: OpResult, branch: string): void {
   );
   if (created) {
     vscode.window.showInformationMessage(
-      `LLM Workspace: created branch '${created.branch}' with ${created.fileCount} file(s).`
+      `Loadout: created branch '${created.branch}' with ${created.fileCount} file(s).`
     );
     return;
   }
   const warn = res.events.find((e): e is Extract<WorkspaceEvent, { type: 'WARN' }> => e.type === 'WARN');
   vscode.window
-    .showWarningMessage(`LLM Workspace: consolidate did nothing${warn ? ` — ${warn.text}` : ''}.`, 'Show output')
+    .showWarningMessage(`Loadout: consolidate did nothing${warn ? ` — ${warn.text}` : ''}.`, 'Show output')
     .then((p) => {
       if (p === 'Show output') output.show(true);
     });
@@ -577,17 +577,17 @@ async function cmdInitialize(): Promise<void> {
 
   const workspaceDir = await vscode.window.showInputBox({
     prompt: 'Tooling repo location (created if missing)',
-    value: path.join(repoRoot, 'llm-workspace'),
+    value: path.join(repoRoot, 'loadout'),
   });
   if (!workspaceDir) return;
 
   try {
-    const { events } = await withProgress('LLM Workspace: initializing…', () => initTooling({ workspaceDir, repoRoot }));
+    const { events } = await withProgress('Loadout: initializing…', () => initTooling({ workspaceDir, repoRoot }));
     for (const e of events) logLine(formatEventLine(e).text);
     await reloadAll();
-    vscode.window.showInformationMessage(`LLM Workspace: initialized ${workspaceDir}.`);
+    vscode.window.showInformationMessage(`Loadout: initialized ${workspaceDir}.`);
   } catch (err: any) {
-    vscode.window.showErrorMessage(`LLM Workspace: initialize failed — ${err.message}`, 'Show output')
+    vscode.window.showErrorMessage(`Loadout: initialize failed — ${err.message}`, 'Show output')
       .then((p) => { if (p === 'Show output') output.show(true); });
   }
 }
@@ -601,7 +601,7 @@ let branchesTreeView: vscode.TreeView<vscode.TreeItem>;
 
 function setBranchFilter(value: string): void {
   branchFilter = value.trim();
-  vscode.commands.executeCommand('setContext', 'llmWorkspace.branchFilterActive', !!branchFilter);
+  vscode.commands.executeCommand('setContext', 'loadout.branchFilterActive', !!branchFilter);
   if (branchesTreeView) {
     branchesTreeView.message = branchFilter ? `Filtering: "${branchFilter}"` : undefined;
   }
@@ -626,17 +626,17 @@ function cmdClearBranchFilter(): void {
 // Activation
 // ---------------------------------------------------------------------------
 export function activate(context: vscode.ExtensionContext): void {
-  output = vscode.window.createOutputChannel('LLM Workspace');
+  output = vscode.window.createOutputChannel('Loadout');
   selectionProvider = new SelectionProvider();
   branchesProvider = new BranchesProvider();
 
-  const selectionTreeView = vscode.window.createTreeView('llmWorkspace.selection', { treeDataProvider: selectionProvider });
-  branchesTreeView = vscode.window.createTreeView('llmWorkspace.branches', { treeDataProvider: branchesProvider });
+  const selectionTreeView = vscode.window.createTreeView('loadout.selection', { treeDataProvider: selectionProvider });
+  branchesTreeView = vscode.window.createTreeView('loadout.branches', { treeDataProvider: branchesProvider });
   statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-  statusBarItem.command = 'llmWorkspace.actionsMenu';
+  statusBarItem.command = 'loadout.actionsMenu';
 
   const onToggle = (e: vscode.TreeCheckboxChangeEvent<vscode.TreeItem>) => {
-    for (const [item] of e.items) cmdToggleFile(item as LlmTreeItem);
+    for (const [item] of e.items) cmdToggleFile(item as LoadoutTreeItem);
   };
 
   context.subscriptions.push(
@@ -644,23 +644,23 @@ export function activate(context: vscode.ExtensionContext): void {
     selectionTreeView,
     branchesTreeView,
     statusBarItem,
-    vscode.commands.registerCommand('llmWorkspace.refresh', () => reloadAll()),
-    vscode.commands.registerCommand('llmWorkspace.link', cmdLink),
-    vscode.commands.registerCommand('llmWorkspace.linkDryRun', cmdLinkDryRun),
-    vscode.commands.registerCommand('llmWorkspace.linkForce', cmdLinkForce),
-    vscode.commands.registerCommand('llmWorkspace.clean', cmdClean),
-    vscode.commands.registerCommand('llmWorkspace.openLinkedFile', cmdOpenLinkedFile),
-    vscode.commands.registerCommand('llmWorkspace.showOutput', () => output.show(true)),
-    vscode.commands.registerCommand('llmWorkspace.actionsMenu', cmdActionsMenu),
-    vscode.commands.registerCommand('llmWorkspace.filterBranches', cmdFilterBranches),
-    vscode.commands.registerCommand('llmWorkspace.clearBranchFilter', cmdClearBranchFilter),
-    vscode.commands.registerCommand('llmWorkspace.selectAllInBranch', cmdSelectAllInBranch),
-    vscode.commands.registerCommand('llmWorkspace.deselectAllInBranch', cmdDeselectAllInBranch),
-    vscode.commands.registerCommand('llmWorkspace.deselectAll', cmdDeselectAll),
-    vscode.commands.registerCommand('llmWorkspace.consolidate', cmdConsolidate),
-    vscode.commands.registerCommand('llmWorkspace.initialize', cmdInitialize),
+    vscode.commands.registerCommand('loadout.refresh', () => reloadAll()),
+    vscode.commands.registerCommand('loadout.link', cmdLink),
+    vscode.commands.registerCommand('loadout.linkDryRun', cmdLinkDryRun),
+    vscode.commands.registerCommand('loadout.linkForce', cmdLinkForce),
+    vscode.commands.registerCommand('loadout.clean', cmdClean),
+    vscode.commands.registerCommand('loadout.openLinkedFile', cmdOpenLinkedFile),
+    vscode.commands.registerCommand('loadout.showOutput', () => output.show(true)),
+    vscode.commands.registerCommand('loadout.actionsMenu', cmdActionsMenu),
+    vscode.commands.registerCommand('loadout.filterBranches', cmdFilterBranches),
+    vscode.commands.registerCommand('loadout.clearBranchFilter', cmdClearBranchFilter),
+    vscode.commands.registerCommand('loadout.selectAllInBranch', cmdSelectAllInBranch),
+    vscode.commands.registerCommand('loadout.deselectAllInBranch', cmdDeselectAllInBranch),
+    vscode.commands.registerCommand('loadout.deselectAll', cmdDeselectAll),
+    vscode.commands.registerCommand('loadout.consolidate', cmdConsolidate),
+    vscode.commands.registerCommand('loadout.initialize', cmdInitialize),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('llmWorkspace')) reloadAll();
+      if (e.affectsConfiguration('loadout')) reloadAll();
     }),
     selectionTreeView.onDidChangeCheckboxState(onToggle),
     branchesTreeView.onDidChangeCheckboxState(onToggle)

@@ -1,5 +1,5 @@
 // Every branch's files are read from
-// .llm-workspace/worktrees/<branch>/repo/..., created on demand. This is
+// .loadout/worktrees/<branch>/repo/..., created on demand. This is
 // deliberately uniform (no special case for whatever branch happens to be
 // checked out at workspaceDir) — that keeps a branch's checkout state
 // irrelevant to linking and sidesteps git's one-checkout-per-branch rule.
@@ -11,7 +11,7 @@ import * as git from './gitPlumbing';
 import { WorkspaceEvent } from './types';
 
 export function worktreePathFor(workspaceDir: string, branch: string): string {
-  return path.join(workspaceDir, '.llm-workspace', 'worktrees', branch);
+  return path.join(workspaceDir, '.loadout', 'worktrees', branch);
 }
 
 export async function ensureWorktree(
@@ -50,7 +50,7 @@ export async function pruneWorktrees(
   dryRun?: boolean
 ): Promise<WorkspaceEvent[]> {
   const events: WorkspaceEvent[] = [];
-  const worktreesRoot = path.join(workspaceDir, '.llm-workspace', 'worktrees');
+  const worktreesRoot = path.join(workspaceDir, '.loadout', 'worktrees');
   const needed = new Set(neededBranches);
 
   // `git worktree list` reports paths through their real (symlink-resolved)

@@ -6,7 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 export function manifestFilePath(workspaceDir: string): string {
-  return path.join(workspaceDir, '.llm-workspace.manifest');
+  return path.join(workspaceDir, '.loadout.manifest');
 }
 
 export function read(workspaceDir: string): string[] {

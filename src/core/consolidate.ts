@@ -6,7 +6,7 @@
 //
 // Callers pass linkedEntries pre-filtered to "selection entries whose
 // destRel actually made it into the manifest" (see
-// LlmWorkspaceCore.consolidate), so anything that never resolved a
+// LoadoutCore.consolidate), so anything that never resolved a
 // destination clash at link time is already excluded — there's no separate
 // conflict concept to handle here.
 

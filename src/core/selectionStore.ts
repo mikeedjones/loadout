@@ -1,5 +1,5 @@
 // The set of (branch, srcRel) pairs that should be linked, stored one
-// "branch<TAB>srcRel" pair per line in an untracked ".llm-workspace.selection"
+// "branch<TAB>srcRel" pair per line in an untracked ".loadout.selection"
 // file, sorted and deduped. srcRel is relative to a branch's repo/ dir and
 // still has the literal "<AGENTS>"/"AGENTS.md" placeholders — renaming is a
 // dest-side concern (see linkPaths.ts), so the selection doesn't depend on
@@ -14,7 +14,7 @@ export interface SelectionPair {
 }
 
 export function selectionFilePath(workspaceDir: string): string {
-  return path.join(workspaceDir, '.llm-workspace.selection');
+  return path.join(workspaceDir, '.loadout.selection');
 }
 
 export function read(workspaceDir: string): SelectionPair[] {

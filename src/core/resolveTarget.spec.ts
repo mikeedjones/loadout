@@ -23,8 +23,8 @@ describe('resolveTarget', () => {
     assert.equal(target.repoRoot, fx.workspaceDir);
   });
 
-  it('picks a nested `<folder>/llm-workspace` git repo and derives repoRoot from the containing folder', async () => {
-    // fx.root/llm-workspace (== fx.workspaceDir) is a git repo nested under
+  it('picks a nested `<folder>/loadout` git repo and derives repoRoot from the containing folder', async () => {
+    // fx.root/loadout (== fx.workspaceDir) is a git repo nested under
     // fx.root, mirroring the common "open your project, tooling repo checked
     // out inside it" layout.
     const target = await resolveTarget({
@@ -36,7 +36,7 @@ describe('resolveTarget', () => {
     assert.equal(target.repoRoot, fx.root);
   });
 
-  it('checks a nested `<cfgRepo>/llm-workspace` git repo too, ahead of folders', async () => {
+  it('checks a nested `<cfgRepo>/loadout` git repo too, ahead of folders', async () => {
     const otherFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'other-folder-'));
     try {
       const target = await resolveTarget({
