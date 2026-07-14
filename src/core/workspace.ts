@@ -6,7 +6,7 @@
 //
 // A core instance can span several repo "sources" — each its own tooling
 // checkout with its own selection/manifest files — all landing under one
-// shared repoRoot. destPrefix/pathOverrides/per-file destOverride (see
+// shared repoRoot. Each source's pathRules/per-file destOverride (see
 // destRelFor below) are what let several sources coexist without colliding.
 //
 // If two selected files (from any source/branch) remap to the same
@@ -20,17 +20,17 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { consolidateLinked } from './consolidate';
-import { destRelFor as baseDestRelFor } from './linkPaths';
+import { applyPathRules } from './linkPaths';
 import { createSymlink, isOurLink, pruneEmptyDirs } from './linker';
 import * as manifestStore from './manifestStore';
 import { dedupeBranchNames } from './branchNames';
 import { ignoredByRootGitignore, patternFor, ensurePatterns } from './gitignore';
-import { matchPathOverride } from './pathOverrides';
 import * as selectionStore from './selectionStore';
 import {
   CoreOptions,
   ListEntry,
   ListResult,
+  PathRule,
   RepoRootNotFoundError,
   RepoSource,
   SelectionEntry,
@@ -40,7 +40,10 @@ import {
 import { listAllBranchRefs } from './gitPlumbing';
 import { branchFiles, ensureWorktree, pruneWorktrees, worktreePathFor } from './worktrees';
 
-const DEFAULT_RENAME: Record<string, string> = { '<AGENTS>': '.claude', 'AGENTS.md': 'CLAUDE.md' };
+const DEFAULT_PATH_RULES: PathRule[] = [
+  { match: '<AGENTS>', replace: '.claude' },
+  { match: 'AGENTS\\.md$', replace: 'CLAUDE.md' },
+];
 
 // A selection pair read from one source's own selection file, tagged with
 // which source it came from — the shape every cross-source operation
@@ -68,23 +71,14 @@ function isSymlinkTo(dest: string, target: string): boolean {
   }
 }
 
-// Joins a destPrefix (from a source's own default, a pathOverride, or '')
-// in front of a computed destRel. Trims stray slashes rather than rejecting
-// them outright — the traversal guard is resolveInsideRoot below, which runs
-// on the final joined path regardless of which layer produced it.
-function joinDestRel(prefix: string, base: string): string {
-  const trimmed = prefix.replace(/^\/+/, '').replace(/\/+$/, '');
-  return trimmed ? `${trimmed}/${base}` : base;
-}
-
 // Resolves `rel` against `root` and returns the resolved absolute path only
 // if it lands strictly inside `root` (never equal to it — these are always
 // files, never the root itself). `srcRel` comes straight from `git ls-tree`
 // output, and `destRel` is a literal string transform of it (see
-// linkPaths.ts, pathOverrides.ts, and destOverride) — none of those layers
-// strip or reject '..' segments, so a hand-crafted git tree entry or a
-// careless override could otherwise make syncSelection read from or write
-// to somewhere outside the intended worktree/repo directory.
+// linkPaths.ts and destOverride) — neither layer strips or rejects '..'
+// segments, so a hand-crafted git tree entry or a careless pathRule/override
+// could otherwise make syncSelection read from or write to somewhere outside
+// the intended worktree/repo directory.
 function resolveInsideRoot(root: string, rel: string): string | undefined {
   const resolvedRoot = path.resolve(root);
   const resolved = path.resolve(resolvedRoot, rel);
@@ -128,15 +122,12 @@ export class LoadoutCore {
   }
 
   // Implements the destination-resolution precedence: an explicit per-file
-  // destOverride wins outright; otherwise a matching pathOverride's prefix,
-  // then the source's own destPrefix, then no prefix at all — each layered
-  // in front of the source's rename mapping (an empty {} mirrors paths
-  // unchanged, e.g. for a repo that doesn't use the <AGENTS> convention).
+  // destOverride wins outright; otherwise the source's pathRules run in
+  // order against srcRel (an empty [] mirrors paths unchanged, e.g. for a
+  // repo that doesn't use the <AGENTS> convention).
   private destRelFor(source: RepoSource, pair: { srcRel: string; destOverride?: string }): string {
     if (pair.destOverride) return pair.destOverride;
-    const base = baseDestRelFor(pair.srcRel, source.rename ?? DEFAULT_RENAME);
-    const prefix = matchPathOverride(source.pathOverrides, pair.srcRel) ?? source.destPrefix ?? '';
-    return joinDestRel(prefix, base);
+    return applyPathRules(pair.srcRel, source.pathRules ?? DEFAULT_PATH_RULES);
   }
 
   // Builds the combined cross-source view every operation (clash detection,
@@ -216,7 +207,7 @@ export class LoadoutCore {
 
       // Guard against traversal before anything else touches the
       // filesystem — a hand-crafted git tree in the tooling repo, or a
-      // careless destPrefix/destOverride, could contain a '..' segment that
+      // careless pathRule/destOverride, could contain a '..' segment that
       // survives the string-transform layers above, so the worktree/repo
       // dir is never a safe boundary to assume without checking.
       // `worktreePathFor` is deterministic (same path ensureWorktree would
@@ -330,8 +321,7 @@ export class LoadoutCore {
   // Sets (or, when destOverride is undefined, clears) the destination
   // override for one already-selected file, then resyncs — this is how a
   // single file gets moved out of the way of a clash, or given a bespoke
-  // destination that neither the source's destPrefix nor its pathOverrides
-  // cover.
+  // destination that the source's own pathRules don't cover.
   async setDestOverride(
     source: string,
     branch: string,

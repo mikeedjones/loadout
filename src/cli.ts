@@ -195,16 +195,19 @@ export async function main(argv: string[]): Promise<number> {
   // just wraps that one checkout as the sole source LoadoutCore needs.
   const SOURCE = 'default';
 
-  const rename =
+  const pathRules =
     args.agentsDir !== undefined || args.agentsMdFile !== undefined
-      ? { '<AGENTS>': args.agentsDir ?? '.claude', 'AGENTS.md': args.agentsMdFile ?? 'CLAUDE.md' }
+      ? [
+          { match: '<AGENTS>', replace: args.agentsDir ?? '.claude' },
+          { match: 'AGENTS\\.md$', replace: args.agentsMdFile ?? 'CLAUDE.md' },
+        ]
       : undefined;
 
   let core: LoadoutCore;
   try {
     core = new LoadoutCore({
       repoRoot,
-      sources: [{ name: SOURCE, workspaceDir, rename }],
+      sources: [{ name: SOURCE, workspaceDir, pathRules }],
       dryRun: args.dryRun,
       force: args.force,
     });

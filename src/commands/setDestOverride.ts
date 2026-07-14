@@ -4,9 +4,9 @@ import { runOp, withProgress } from '../runOp';
 import { reportResult } from './shared';
 
 // Opens an input box to set (or clear) one file's destination override,
-// bypassing whatever its repo's destPrefix/pathOverrides would otherwise
-// produce — the way to resolve a clash by moving one side out of the way, or
-// to give one skill a bespoke destination.
+// bypassing whatever its repo's pathRules would otherwise produce — the way
+// to resolve a clash by moving one side out of the way, or to give one skill
+// a bespoke destination.
 export async function cmdSetDestOverride(item: LoadoutTreeItem): Promise<void> {
   const meta = item?.loadout;
   if (!meta?.srcRel) return;

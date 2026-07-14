@@ -32,25 +32,28 @@ export interface ListResult {
   entries: ListEntry[];
 }
 
-// A bulk destination-prefix rule for files under one skills repo, matched
-// against srcRel by exact match or directory-prefix — see pathOverrides.ts.
-export interface PathOverride {
+// One step of a source's srcRel -> destRel transform — see
+// linkPaths.ts#applyPathRules. `match` is a JS regex pattern (no delimiters,
+// always applied with the `g` flag); `replace` is the replacement string and
+// may reference capture groups ($1, $2, ...). Rules run in array order, each
+// on the previous rule's output — a source-wide prefix is just the first
+// rule (e.g. { match: '^', replace: 'backend/' }), and a later rule can
+// still override anything an earlier one did by matching its output.
+export interface PathRule {
   match: string;
-  destPrefix: string;
+  replace: string;
 }
 
 // One configured skills repo: its own tooling-repo checkout, linked into a
 // subpath of the shared target repo. Several of these can point at the same
-// repoRoot at once (see CoreOptions) — destPrefix/pathOverrides are what let
-// them land in different places instead of colliding.
+// repoRoot at once (see CoreOptions) — pathRules is what lets them land in
+// different places instead of colliding.
 export interface RepoSource {
   name: string;
   workspaceDir: string;
   remoteUrl?: string; // set when `repo` was a git URL, cloned into workspaceDir
   sourcePath?: string; // subdir within each branch holding content; default 'repo' for zero-config sources, '' for loadout.repos entries
-  rename?: Record<string, string>; // placeholder/filename -> replacement; default {'<AGENTS>': '.claude', 'AGENTS.md': 'CLAUDE.md'}; {} disables
-  destPrefix?: string; // default ''
-  pathOverrides?: PathOverride[];
+  pathRules?: PathRule[]; // srcRel -> destRel transform; default [{'<AGENTS>' -> '.claude'}, {trailing 'AGENTS.md' -> 'CLAUDE.md'}]; [] mirrors paths unchanged
 }
 
 export interface CoreOptions {

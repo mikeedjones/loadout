@@ -52,10 +52,29 @@ repos into the same project at once, each under its own destination subpath.
 
 ```jsonc
 "loadout.repos": [
-  { "name": "backend-skills", "repo": "/abs/path/to/backend-loadout", "destPrefix": "backend" },
-  { "name": "shared-skills", "repo": "https://github.com/org/shared-skills.git", "destPrefix": "shared" }
+  {
+    "name": "backend-skills",
+    "repo": "/abs/path/to/backend-loadout",
+    "pathRules": [
+      { "match": "<AGENTS>", "replace": ".claude" },
+      { "match": "AGENTS\\.md$", "replace": "CLAUDE.md" },
+      { "match": "^", "replace": "backend/" }
+    ]
+  },
+  {
+    "name": "shared-skills",
+    "repo": "https://github.com/org/shared-skills.git",
+    "pathRules": [
+      { "match": "<AGENTS>", "replace": ".claude" },
+      { "match": "AGENTS\\.md$", "replace": "CLAUDE.md" },
+      { "match": "^", "replace": "shared/" }
+    ]
+  }
 ]
 ```
+(`pathRules` fully replaces the default rename rules rather than adding to
+them — see below — so a source that sets its own `pathRules` needs to
+re-list the `<AGENTS>`/`AGENTS.md` defaults if it still wants them.)
 
 A URL-based `repo` is cloned once into a cache directory managed by the
 extension; it's never fetched automatically afterward — run **Loadout: Fetch
@@ -63,8 +82,8 @@ updates…** from the actions menu to pull in upstream changes.
 
 With more than one repo configured, **Browse branches** gains a repo level
 above branches, and **Selection** entries are labeled `repo · branch:src`.
-Destinations can still collide across repos (e.g. two repos both using the
-default empty `destPrefix`) — this is reported as a `CONFLICT` exactly like a
+Destinations can still collide across repos (e.g. two repos with no prefix
+rule in `pathRules`) — this is reported as a `CONFLICT` exactly like a
 same-repo clash, naming both repos, and neither side links until resolved.
 
 By default a configured entry's content is read from the branch root. Set
@@ -75,33 +94,54 @@ keeps a `repo/` convention like the zero-config case in **Usage** above):
 { "name": "shared-skills", "repo": "...", "sourcePath": "skills" }
 ```
 
-Loadout's `<AGENTS>` dir / `AGENTS.md` file rename (see **Usage** above) is
-controlled by `rename`, a mapping applied to configured entries too, defaulting
-to `{ "<AGENTS>": ".claude", "AGENTS.md": "CLAUDE.md" }`. A `<...>`-bracketed
-key renames that directory everywhere it appears; any other key renames a
-trailing filename it exactly matches. Set `rename: {}` for a repo that
-doesn't use this convention — e.g. an existing skills repo — so its paths
-link unchanged, or add your own extra pairs:
+Every source path's destination — renaming, prefixing, and per-skill
+overrides — is controlled by one setting, `pathRules`: an ordered list of
+regex `{ "match": "...", "replace": "..." }` rules, applied in sequence to
+the source path (each rule sees the previous rule's output). Defaults to
+```jsonc
+[
+  { "match": "<AGENTS>", "replace": ".claude" },
+  { "match": "AGENTS\\.md$", "replace": "CLAUDE.md" }
+]
+```
+— the `<AGENTS>` dir / `AGENTS.md` file convention from **Usage** above.
+`match` is a plain JS regex (no delimiters, always applied globally);
+`replace` may reference capture groups (`$1`, `$2`, ...). Set `pathRules: []`
+for a repo that doesn't use this convention — e.g. an existing skills
+repo — so its paths link unchanged:
 
 ```jsonc
-{ "name": "anthropic", "repo": "https://github.com/anthropics/skills.git", "rename": {} }
+{ "name": "anthropic", "repo": "https://github.com/anthropics/skills.git", "pathRules": [] }
 ```
 
-Each repo entry can also override where *specific* files/skills land, ahead
-of its own `destPrefix`:
+There's no separate "prefix" setting — landing every file from a source
+under a subpath is just its own rule, and a later rule can still redirect
+one specific subtree by matching (and capturing) whatever an earlier rule
+produced:
 
 ```jsonc
-"pathOverrides": [
-  { "match": "skills/my-skill", "destPrefix": "somewhere/else" }
+"pathRules": [
+  { "match": "<AGENTS>", "replace": ".claude" },
+  { "match": "AGENTS\\.md$", "replace": "CLAUDE.md" },
+  { "match": "^", "replace": "backend/" },
+  { "match": "^backend/skills/my-skill(/.*)?$", "replace": "somewhere/else$1" }
 ]
 ```
 
-`match` is an exact source path or a directory prefix (relative to the
-branch's source directory) — the first matching entry wins. For a one-off
-change to a single already-selected file, use **Set destination…** from its
-context menu in the sidebar instead of editing settings — it lets you type
-(or clear) a full destination path for just that file, which is also how you
-resolve a clash by moving one side out of the way.
+Setting your own `pathRules` fully replaces the default rules rather than
+adding to them — re-list the `<AGENTS>`/`AGENTS.md` defaults above if you
+still want them alongside your own. For a one-off change to a single
+already-selected file, use **Set destination…** from its context menu in the
+sidebar instead of editing settings — it lets you type (or clear) a full
+destination path for just that file, which is also how you resolve a clash
+by moving one side out of the way.
+
+**Note:** editing a source's `pathRules` shifts the destination of every
+file it affects. Any `.gitignore` lines already added for those files (via
+**Add to .gitignore & retry**, or the "N files not gitignored" row in
+**Browse branches**) stay put pointing at the old paths — they aren't
+cleaned up automatically — and the files reappear as not-yet-gitignored
+under their new destination until you re-run the gitignore fix.
 
 Leaving `loadout.repos` empty falls back to auto-detecting a single tooling
 repo from the open workspace folders (see **Usage** above).
@@ -110,14 +150,14 @@ repo from the open workspace folders (see **Usage** above).
 
 | Setting | Meaning |
 | --- | --- |
-| `loadout.repos` | Configure one or more skills repos — see above. Each entry: `name`, `repo`, `sourcePath`, `rename`, `destPrefix`, `pathOverrides`. Leave empty to auto-detect a single repo, and the target project repo, from the open workspace folders. |
+| `loadout.repos` | Configure one or more skills repos — see above. Each entry: `name`, `repo`, `sourcePath`, `pathRules`. Leave empty to auto-detect a single repo, and the target project repo, from the open workspace folders. |
 
 ## CLI
 
 `bin/loadout` works standalone — no extension required. It only ever deals
-with one tooling repo per invocation; `loadout.repos`, per-repo
-`pathOverrides`, and the interactive "Set destination…" override are
-extension-only:
+with one tooling repo per invocation; `loadout.repos` (and thus per-repo
+`pathRules` beyond the `-a`/`-c` convention) and the interactive "Set
+destination…" override are extension-only:
 
 ```
 loadout enable  <branch> [src]   add a file (or every file) to the selection, then sync
