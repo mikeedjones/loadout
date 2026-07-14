@@ -45,21 +45,47 @@ retry** (or pass `-g`/`--fix-gitignore` on the CLI).
 
 ### Multiple skills repos
 
-Configure `loadout.repos` in `settings.json` to link **several** tooling repos
-into the same project at once, each under its own destination subpath:
+Configure `loadout.repos` in `settings.json` to link **one or more** tooling
+repos into the same project at once, each under its own destination subpath.
+`repo` can be a local checkout path, or a git URL (github, gitlab, bare
+`.git`, ssh, `git@host:path`, ...) that loadout clones for you on first use:
 
 ```jsonc
 "loadout.repos": [
-  { "name": "backend-skills", "workspaceRoot": "/abs/path/to/backend-loadout", "destPrefix": "backend" },
-  { "name": "frontend-skills", "workspaceRoot": "/abs/path/to/frontend-loadout", "destPrefix": "frontend" }
+  { "name": "backend-skills", "repo": "/abs/path/to/backend-loadout", "destPrefix": "backend" },
+  { "name": "shared-skills", "repo": "https://github.com/org/shared-skills.git", "destPrefix": "shared" }
 ]
 ```
+
+A URL-based `repo` is cloned once into a cache directory managed by the
+extension; it's never fetched automatically afterward — run **Loadout: Fetch
+updates…** from the actions menu to pull in upstream changes.
 
 With more than one repo configured, **Browse branches** gains a repo level
 above branches, and **Selection** entries are labeled `repo · branch:src`.
 Destinations can still collide across repos (e.g. two repos both using the
 default empty `destPrefix`) — this is reported as a `CONFLICT` exactly like a
 same-repo clash, naming both repos, and neither side links until resolved.
+
+By default a configured entry's content is read from the branch root. Set
+`sourcePath` to point at a subdirectory instead (e.g. if this repo also
+keeps a `repo/` convention like the zero-config case in **Usage** above):
+
+```jsonc
+{ "name": "shared-skills", "repo": "...", "sourcePath": "skills" }
+```
+
+Loadout's `<AGENTS>` dir / `AGENTS.md` file rename (see **Usage** above) is
+controlled by `rename`, a mapping applied to configured entries too, defaulting
+to `{ "<AGENTS>": ".claude", "AGENTS.md": "CLAUDE.md" }`. A `<...>`-bracketed
+key renames that directory everywhere it appears; any other key renames a
+trailing filename it exactly matches. Set `rename: {}` for a repo that
+doesn't use this convention — e.g. an existing skills repo — so its paths
+link unchanged, or add your own extra pairs:
+
+```jsonc
+{ "name": "anthropic", "repo": "https://github.com/anthropics/skills.git", "rename": {} }
+```
 
 Each repo entry can also override where *specific* files/skills land, ahead
 of its own `destPrefix`:
@@ -71,22 +97,20 @@ of its own `destPrefix`:
 ```
 
 `match` is an exact source path or a directory prefix (relative to the
-branch's `repo/` dir) — the first matching entry wins. For a one-off change
-to a single already-selected file, use **Set destination…** from its context
-menu in the sidebar instead of editing settings — it lets you type (or clear)
-a full destination path for just that file, which is also how you resolve a
-clash by moving one side out of the way.
+branch's source directory) — the first matching entry wins. For a one-off
+change to a single already-selected file, use **Set destination…** from its
+context menu in the sidebar instead of editing settings — it lets you type
+(or clear) a full destination path for just that file, which is also how you
+resolve a clash by moving one side out of the way.
 
-Leaving `loadout.repos` empty keeps today's single-repo behavior
-(`loadout.workspaceRoot` / auto-detection) unchanged.
+Leaving `loadout.repos` empty falls back to auto-detecting a single tooling
+repo from the open workspace folders (see **Usage** above).
 
 ## Settings
 
 | Setting | Meaning |
 | --- | --- |
-| `loadout.workspaceRoot` | Path to the tooling repo. Empty ⇒ auto-detected. Ignored when `loadout.repos` is non-empty. |
-| `loadout.repoRoot` | Path to the target project repo. Empty ⇒ first workspace folder. |
-| `loadout.repos` | Configure multiple skills repos at once — see above. Each entry: `name`, `workspaceRoot`, `destPrefix`, `agentsDir`, `agentsMdFile`, `pathOverrides`. |
+| `loadout.repos` | Configure one or more skills repos — see above. Each entry: `name`, `repo`, `sourcePath`, `rename`, `destPrefix`, `pathOverrides`. Leave empty to auto-detect a single repo, and the target project repo, from the open workspace folders. |
 
 ## CLI
 

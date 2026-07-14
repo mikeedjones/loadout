@@ -1,11 +1,28 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { GitFixture } from '../../test/gitFixture';
 import { consolidateLinked } from './consolidate';
 import { BranchExistsError } from './types';
 
 function git(workspaceDir: string, args: string[]): string {
   return execFileSync('git', ['-C', workspaceDir, ...args], { encoding: 'utf8' }).trim();
+}
+
+// Mirrors GitFixture.addBranchTo, but lets content live under a custom
+// top-level directory instead of the hardcoded `repo/` — for exercising a
+// non-default sourcePath.
+function addBranchUnder(workspaceDir: string, dir: string, name: string, files: Record<string, string>): void {
+  git(workspaceDir, ['checkout', '-q', '-b', name]);
+  for (const [rel, content] of Object.entries(files)) {
+    const full = path.join(workspaceDir, dir, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content);
+  }
+  git(workspaceDir, ['add', '.']);
+  git(workspaceDir, ['-c', 'user.email=test@example.com', '-c', 'user.name=Test', 'commit', '-q', '-m', name]);
+  git(workspaceDir, ['checkout', '-q', 'primary']);
 }
 
 // consolidateLinked only needs branch/srcRel (see ConsolidateEntry in
@@ -71,6 +88,24 @@ describe('consolidateLinked', () => {
     const { events } = await consolidateLinked(fx.workspaceDir, linkedEntries, 'combined', { dryRun: true });
     assert.deepEqual(events, [{ type: 'DRY', text: 'create branch combined from 1 file(s)' }]);
     assert.throws(() => git(fx.workspaceDir, ['rev-parse', '--verify', 'refs/heads/combined']));
+  });
+
+  it('reads source blobs from a custom sourcePath and writes the new branch under it', async () => {
+    addBranchUnder(fx.workspaceDir, 'skills', 'branchA', { 'AGENTS.md': '# a\n' });
+
+    const linkedEntries: LinkedEntry[] = [{ branch: 'branchA', srcRel: 'AGENTS.md', destRel: '.claude/CLAUDE.md' }];
+    const { events } = await consolidateLinked(fx.workspaceDir, linkedEntries, 'combined', { sourcePath: 'skills' });
+    assert.deepEqual(events, [{ type: 'CONSOLIDATE', branch: 'combined', fileCount: 1 }]);
+    assert.equal(git(fx.workspaceDir, ['show', 'combined:skills/AGENTS.md']), '# a');
+  });
+
+  it('reads source blobs from the branch root when sourcePath is "" (the loadout.repos default)', async () => {
+    addBranchUnder(fx.workspaceDir, '.', 'branchA', { 'AGENTS.md': '# a\n' });
+
+    const linkedEntries: LinkedEntry[] = [{ branch: 'branchA', srcRel: 'AGENTS.md', destRel: '.claude/CLAUDE.md' }];
+    const { events } = await consolidateLinked(fx.workspaceDir, linkedEntries, 'combined', { sourcePath: '' });
+    assert.deepEqual(events, [{ type: 'CONSOLIDATE', branch: 'combined', fileCount: 1 }]);
+    assert.equal(git(fx.workspaceDir, ['show', 'combined:AGENTS.md']), '# a');
   });
 
   it('throws BranchExistsError for an existing branch without force, overwrites with force', async () => {

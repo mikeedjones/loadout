@@ -4,6 +4,7 @@
 // lives in ./state, and the pure decision logic behind the tree rows and
 // result toasts lives in ./treeViewModel and ./reportPlan respectively.
 
+import * as path from 'path';
 import * as vscode from 'vscode';
 
 import { cmdActionsMenu } from './commands/actionsMenu';
@@ -12,6 +13,7 @@ import { cmdClearBranchFilter } from './commands/clearBranchFilter';
 import { cmdConsolidate } from './commands/consolidate';
 import { cmdDeselectAll } from './commands/deselectAll';
 import { cmdDeselectAllInBranch } from './commands/deselectAllInBranch';
+import { cmdFetchUpdates } from './commands/fetchUpdates';
 import { cmdFilterBranches } from './commands/filterBranches';
 import { cmdInitialize } from './commands/initialize';
 import { cmdLink } from './commands/link';
@@ -24,10 +26,13 @@ import { cmdSetDestOverride } from './commands/setDestOverride';
 import { cmdShowOutput } from './commands/showOutput';
 import { cmdToggleFile } from './commands/toggleFile';
 import { initState, LoadoutTreeItem, reloadAll } from './state';
+import { initCloneCacheDir } from './target';
 import { BranchesProvider } from './views/branchesProvider';
 import { SelectionProvider } from './views/selectionProvider';
 
 export function activate(context: vscode.ExtensionContext): void {
+  initCloneCacheDir(path.join(context.globalStorageUri.fsPath, 'clones'));
+
   const output = vscode.window.createOutputChannel('Loadout');
   const selectionProvider = new SelectionProvider();
   const branchesProvider = new BranchesProvider();
@@ -64,6 +69,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('loadout.consolidate', cmdConsolidate),
     vscode.commands.registerCommand('loadout.initialize', cmdInitialize),
     vscode.commands.registerCommand('loadout.setDestOverride', cmdSetDestOverride),
+    vscode.commands.registerCommand('loadout.fetchUpdates', cmdFetchUpdates),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('loadout')) reloadAll();
     }),

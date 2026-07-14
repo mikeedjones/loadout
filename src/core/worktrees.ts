@@ -31,13 +31,16 @@ export async function ensureWorktree(
   return { path: wt, event: { type: 'WORKTREE', branch, relPath } };
 }
 
-// The repo/-relative files that exist in `branch`, without needing a
-// worktree — just reads the branch's tree object.
-export async function branchFiles(workspaceDir: string, branch: string): Promise<string[]> {
+// The sourcePath-relative files that exist in `branch`, without needing a
+// worktree — just reads the branch's tree object. An empty sourcePath means
+// the branch root itself — `git ls-tree` rejects an empty-string pathspec,
+// so that case is passed as `.` instead (no prefix to strip from the result).
+export async function branchFiles(workspaceDir: string, branch: string, sourcePath = 'repo'): Promise<string[]> {
   const ref = await git.resolveBranchRef(workspaceDir, branch);
-  const files = await git.lsTreeFiles(workspaceDir, ref, 'repo');
+  const files = await git.lsTreeFiles(workspaceDir, ref, sourcePath || '.');
+  const prefixRe = sourcePath ? new RegExp(`^${sourcePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`) : undefined;
   return files
-    .map((f) => f.replace(/^repo\//, ''))
+    .map((f) => (prefixRe ? f.replace(prefixRe, '') : f))
     .filter((f) => f.length > 0 && f !== '.gitkeep' && !f.endsWith('/.gitkeep'));
 }
 

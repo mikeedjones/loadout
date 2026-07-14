@@ -40,8 +40,7 @@ import {
 import { listAllBranchRefs } from './gitPlumbing';
 import { branchFiles, ensureWorktree, pruneWorktrees, worktreePathFor } from './worktrees';
 
-const DEFAULT_AGENTS_DIR = '.claude';
-const DEFAULT_AGENTS_MD_FILE = 'CLAUDE.md';
+const DEFAULT_RENAME: Record<string, string> = { '<AGENTS>': '.claude', 'AGENTS.md': 'CLAUDE.md' };
 
 // A selection pair read from one source's own selection file, tagged with
 // which source it came from — the shape every cross-source operation
@@ -131,10 +130,11 @@ export class LoadoutCore {
   // Implements the destination-resolution precedence: an explicit per-file
   // destOverride wins outright; otherwise a matching pathOverride's prefix,
   // then the source's own destPrefix, then no prefix at all — each layered
-  // in front of the existing <AGENTS>/AGENTS.md dest transform.
+  // in front of the source's rename mapping (an empty {} mirrors paths
+  // unchanged, e.g. for a repo that doesn't use the <AGENTS> convention).
   private destRelFor(source: RepoSource, pair: { srcRel: string; destOverride?: string }): string {
     if (pair.destOverride) return pair.destOverride;
-    const base = baseDestRelFor(pair.srcRel, source.agentsDir ?? DEFAULT_AGENTS_DIR, source.agentsMdFile ?? DEFAULT_AGENTS_MD_FILE);
+    const base = baseDestRelFor(pair.srcRel, source.rename ?? DEFAULT_RENAME);
     const prefix = matchPathOverride(source.pathOverrides, pair.srcRel) ?? source.destPrefix ?? '';
     return joinDestRel(prefix, base);
   }
@@ -221,7 +221,7 @@ export class LoadoutCore {
       // dir is never a safe boundary to assume without checking.
       // `worktreePathFor` is deterministic (same path ensureWorktree would
       // return) so this doesn't need the worktree to exist yet.
-      const srcRoot = path.join(worktreePathFor(source.workspaceDir, branch), 'repo');
+      const srcRoot = path.join(worktreePathFor(source.workspaceDir, branch), source.sourcePath ?? 'repo');
       const src = resolveInsideRoot(srcRoot, srcRel);
       const dest = resolveInsideRoot(this.repoRoot, destRel);
       if (!src || !dest) {
@@ -301,7 +301,7 @@ export class LoadoutCore {
     if (srcRel) {
       pairs = selectionStore.add(pairs, branch, srcRel);
     } else {
-      for (const f of await branchFiles(src.workspaceDir, branch)) {
+      for (const f of await branchFiles(src.workspaceDir, branch, src.sourcePath)) {
         pairs = selectionStore.add(pairs, branch, f);
       }
     }
@@ -382,7 +382,7 @@ export class LoadoutCore {
     );
 
     const entries: ListEntry[] = [];
-    for (const srcRel of await branchFiles(src.workspaceDir, branch)) {
+    for (const srcRel of await branchFiles(src.workspaceDir, branch, src.sourcePath)) {
       const pair = selected.get(srcRel);
       const destRel = this.destRelFor(src, pair ?? { srcRel });
       if (!(await ignoredByRootGitignore(this.repoRoot, destRel))) {
@@ -433,7 +433,11 @@ export class LoadoutCore {
       return { events: [{ type: 'WARN', text: `nothing to consolidate (${hint})` }] };
     }
 
-    return consolidateLinked(src.workspaceDir, linkedEntries, newBranch, { dryRun: this.dryRun, force: this.force });
+    return consolidateLinked(src.workspaceDir, linkedEntries, newBranch, {
+      dryRun: this.dryRun,
+      force: this.force,
+      sourcePath: src.sourcePath,
+    });
   }
 
   async listBranches(source: string): Promise<string[]> {

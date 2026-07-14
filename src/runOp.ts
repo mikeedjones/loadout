@@ -12,7 +12,7 @@ import { OpResult } from './reportPlan';
 import { logLine } from './state';
 import { getCore, resolveTarget } from './target';
 
-const NOT_FOUND_HINT = 'Open the loadout tooling repo, or set loadout.workspaceRoot / loadout.repos.';
+const NOT_FOUND_HINT = 'Open the loadout tooling repo, or set loadout.repos.';
 
 export async function runOp(
   opts: { dryRun?: boolean; force?: boolean },

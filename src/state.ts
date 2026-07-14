@@ -4,8 +4,12 @@
 // business logic here: see ./treeViewModel.ts and ./reportPlan.ts for the
 // testable decision logic the views/commands build on.
 
+import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
+import { gitClone } from './core/gitPlumbing';
 import { StatusResult } from './core/types';
+import { Target } from './core/resolveTarget';
 import { getCore, resolveTarget } from './target';
 
 export type ProviderStatus = StatusResult & { error?: string };
@@ -97,15 +101,38 @@ function updateStatusBar(status: ProviderStatus): void {
   statusBarItem.show();
 }
 
+// Clones any remote-backed source that hasn't been cloned yet — the one-time
+// setup step for a `loadout.repos` entry whose `repo` is a git URL. Never
+// throws: a clone failure is folded into `t.error`/an emptied `t.sources` so
+// callers (just reloadAll below) can treat it exactly like any other
+// resolution error, and reloadAll's own never-throw contract holds.
+async function ensureClonedSources(t: Target): Promise<void> {
+  for (const s of t.sources) {
+    if (!s.remoteUrl || fs.existsSync(path.join(s.workspaceDir, '.git'))) continue;
+    try {
+      await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `Loadout: cloning ${s.name}…`, cancellable: false },
+        () => gitClone(s.remoteUrl!, s.workspaceDir)
+      );
+      logLine(`cloned ${s.name} from ${s.remoteUrl}`);
+    } catch (err: any) {
+      t.sources = [];
+      t.error = `failed to clone "${s.name}" from ${s.remoteUrl}: ${err.message || err}`;
+      return;
+    }
+  }
+}
+
 export async function reloadAll(): Promise<void> {
   const t = await resolveTarget();
+  await ensureClonedSources(t);
   const core = getCore(t);
   if (!core) {
     state.status = {
       ...EMPTY_STATUS,
       error:
         t.error ||
-        'Open the loadout tooling repo (a git repo with a repo/ dir on some branch), or set loadout.workspaceRoot / loadout.repos.',
+        'Open the loadout tooling repo (a git repo with a repo/ dir on some branch), or set loadout.repos.',
     };
     state.sourceNames = [];
     state.branchesBySource = new Map();

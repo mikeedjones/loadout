@@ -5,6 +5,7 @@
 // vscode-facing wrapper that reads configuration/workspace folders lives in
 // extension.ts.
 
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -14,31 +15,71 @@ import { PathOverride, RepoSource } from './types';
 // The raw shape of one `loadout.repos` settings entry.
 export interface RawRepoConfig {
   name: string;
-  workspaceRoot: string;
+  repo: string; // a local path (absolute, or relative to folders[0]) or a git URL to clone
+  sourcePath?: string;
+  rename?: Record<string, string>;
   destPrefix?: string;
-  agentsDir?: string;
-  agentsMdFile?: string;
   pathOverrides?: PathOverride[];
 }
 
+// True if `v` is a plain object mapping string keys to string values — the
+// shape `rename` must have to be usable by linkPaths.ts#destRelFor.
+function isStringRecord(v: unknown): v is Record<string, string> {
+  return (
+    !!v &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    Object.values(v as Record<string, unknown>).every((x) => typeof x === 'string')
+  );
+}
+
 // Normalizes one `loadout.repos` settings array (raw, unvalidated JSON) into
-// RawRepoConfig[], dropping entries missing the required name/workspaceRoot
-// strings. The vscode-facing wrapper that reads the setting lives in
-// extension.ts.
+// RawRepoConfig[], dropping entries missing the required name/repo strings.
+// The vscode-facing wrapper that reads the setting lives in extension.ts.
 export function parseCfgRepos(raw: unknown[]): RawRepoConfig[] {
   return raw
     .filter(
       (r): r is Record<string, unknown> =>
-        !!r && typeof (r as any).name === 'string' && typeof (r as any).workspaceRoot === 'string'
+        !!r && typeof (r as any).name === 'string' && typeof (r as any).repo === 'string'
     )
     .map((r) => ({
       name: r.name as string,
-      workspaceRoot: r.workspaceRoot as string,
+      repo: r.repo as string,
+      sourcePath: typeof r.sourcePath === 'string' ? r.sourcePath : undefined,
+      rename: isStringRecord(r.rename) ? r.rename : undefined,
       destPrefix: typeof r.destPrefix === 'string' ? r.destPrefix : undefined,
-      agentsDir: typeof r.agentsDir === 'string' ? r.agentsDir : undefined,
-      agentsMdFile: typeof r.agentsMdFile === 'string' ? r.agentsMdFile : undefined,
       pathOverrides: Array.isArray(r.pathOverrides) ? (r.pathOverrides as PathOverride[]) : undefined,
     }));
+}
+
+// True if `value` looks like a git URL to clone rather than a local path:
+// either a scheme (https://, ssh://, git://, ...) or SCP-like syntax
+// (user@host:path, e.g. git@github.com:org/repo.git). A Windows-style
+// `C:\foo` path doesn't match either — no `//` after the colon, no `@`.
+const URL_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
+const SCP_LIKE_RE = /^[^\s/]+@[^\s:]+:.+/;
+
+export function looksLikeRemoteUrl(value: string): boolean {
+  return URL_SCHEME_RE.test(value) || SCP_LIKE_RE.test(value);
+}
+
+// Deterministic, filesystem-safe directory name for a url-backed source's
+// clone destination. The readable prefix (scheme/user@/`.git` stripped, non-
+// alnum runs collapsed) aids skimmability in the cache dir; the sha256(url)
+// suffix guarantees the same url always maps to the same directory (so a
+// clone is never repeated) while different urls essentially never collide
+// even when their readable prefixes coincide.
+export function slugForCloneUrl(url: string): string {
+  const hash = crypto.createHash('sha256').update(url).digest('hex').slice(0, 12);
+  const readable = url
+    .trim()
+    .replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '')
+    .replace(/^[^@/\s]+@/, '')
+    .replace(/\.git$/i, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return `${readable || 'repo'}-${hash}`;
 }
 
 export interface Target {
@@ -48,10 +89,9 @@ export interface Target {
 }
 
 export interface ResolveTargetInput {
-  cfgRepo: string; // already trimmed; '' if unset
-  cfgWorkspace: string; // already trimmed; '' if unset — legacy single-repo fallback
-  cfgRepos: RawRepoConfig[]; // loadout.repos; when non-empty, takes over from cfgWorkspace/auto-detection entirely
+  cfgRepos: RawRepoConfig[]; // loadout.repos; when non-empty, takes over from auto-detection entirely
   folders: string[]; // open workspace folder paths, in order
+  cloneCacheDir?: string; // where url-backed sources get cloned; omitted by the CLI and plain-path-only tests
 }
 
 // What varies per-user is:
@@ -62,31 +102,24 @@ export interface ResolveTargetInput {
 // repoRoot resolution is unaffected by whether `loadout.repos` is
 // configured: it's still resolved by looking at the open workspace folders,
 // checking (in priority order):
-//   1. cfgRepo, if set
-//   2. the containing folder of a nested `<folder>/loadout` git repo — the
-//      common layout, where you open your actual project folder and (a)
+//   1. the containing folder of a nested `<folder>/loadout` git repo — the
+//      common layout, where you open your actual project folder and a
 //      tooling repo is checked out as a subfolder inside it
-//   3. folders[0]
+//   2. folders[0]
 export async function resolveTarget(input: ResolveTargetInput): Promise<Target> {
-  const { cfgRepo, cfgWorkspace, cfgRepos, folders } = input;
+  const { cfgRepos, folders, cloneCacheDir } = input;
 
-  const roots: string[] = [];
-  if (cfgRepo) roots.push(cfgRepo);
-  roots.push(...folders);
-
-  // Legacy single-source detection chain, unchanged — also what derives
-  // repoRootFromNesting, which repoRoot depends on regardless of whether
-  // `loadout.repos` ends up being used for sources.
-  let workspaceDir: string | undefined = cfgWorkspace || undefined;
+  // Zero-config auto-detection chain — also what derives repoRootFromNesting,
+  // which repoRoot depends on regardless of whether `loadout.repos` ends up
+  // being used for sources.
+  let workspaceDir: string | undefined;
   let repoRootFromNesting: string | undefined;
-  if (!workspaceDir) {
-    for (const r of roots) {
-      const nested = path.join(r, 'loadout');
-      if (fs.existsSync(path.join(nested, '.git'))) {
-        workspaceDir = nested;
-        repoRootFromNesting = r;
-        break;
-      }
+  for (const r of folders) {
+    const nested = path.join(r, 'loadout');
+    if (fs.existsSync(path.join(nested, '.git'))) {
+      workspaceDir = nested;
+      repoRootFromNesting = r;
+      break;
     }
   }
   if (!workspaceDir) {
@@ -102,7 +135,7 @@ export async function resolveTarget(input: ResolveTargetInput): Promise<Target> 
   }
   workspaceDir = workspaceDir || folders[0];
 
-  const repoRoot = cfgRepo || repoRootFromNesting || folders[0];
+  const repoRoot = repoRootFromNesting || folders[0];
 
   if (cfgRepos.length) {
     const seen = new Set<string>();
@@ -112,16 +145,44 @@ export async function resolveTarget(input: ResolveTargetInput): Promise<Target> 
       }
       seen.add(r.name);
     }
-    const sources: RepoSource[] = cfgRepos.map((r) => ({
-      name: r.name,
-      workspaceDir: path.isAbsolute(r.workspaceRoot)
-        ? r.workspaceRoot
-        : path.resolve(folders[0] || process.cwd(), r.workspaceRoot),
-      destPrefix: r.destPrefix,
-      agentsDir: r.agentsDir,
-      agentsMdFile: r.agentsMdFile,
-      pathOverrides: r.pathOverrides,
-    }));
+
+    const sources: RepoSource[] = [];
+    for (const r of cfgRepos) {
+      const repo = r.repo.trim();
+      if (!repo) {
+        return { repoRoot, sources: [], error: `loadout.repos entry "${r.name}" must set repo (a local path or a git URL)` };
+      }
+
+      let sourceWorkspaceDir: string;
+      let remoteUrl: string | undefined;
+      if (looksLikeRemoteUrl(repo)) {
+        if (!cloneCacheDir) {
+          return {
+            repoRoot,
+            sources: [],
+            error: `loadout.repos entry "${r.name}" uses a git URL, but no clone cache directory is available`,
+          };
+        }
+        sourceWorkspaceDir = path.join(cloneCacheDir, slugForCloneUrl(repo));
+        remoteUrl = repo;
+      } else {
+        sourceWorkspaceDir = path.isAbsolute(repo) ? repo : path.resolve(folders[0] || process.cwd(), repo);
+      }
+
+      sources.push({
+        name: r.name,
+        workspaceDir: sourceWorkspaceDir,
+        ...(remoteUrl ? { remoteUrl } : {}),
+        // Unlike the zero-config fallback (which assumes today's `repo/`
+        // convention), an explicitly configured repo defaults to the branch
+        // root — most existing repos (e.g. a plain skills repo) don't nest
+        // their content under a `repo/` subdir.
+        sourcePath: r.sourcePath ?? '',
+        ...(r.rename ? { rename: r.rename } : {}),
+        destPrefix: r.destPrefix,
+        pathOverrides: r.pathOverrides,
+      });
+    }
     return { repoRoot, sources };
   }
 

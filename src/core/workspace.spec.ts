@@ -19,9 +19,10 @@ const SOURCE = 'main';
 
 function core(fx: GitFixture, extra: Partial<{ dryRun: boolean; force: boolean; agentsDir: string }> = {}): LoadoutCore {
   const { agentsDir, ...coreOpts } = extra;
+  const rename = agentsDir !== undefined ? { '<AGENTS>': agentsDir, 'AGENTS.md': 'CLAUDE.md' } : undefined;
   return new LoadoutCore({
     repoRoot: fx.repoDir,
-    sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, agentsDir }],
+    sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, rename }],
     ...coreOpts,
   });
 }
@@ -420,6 +421,105 @@ describe('LoadoutCore', function () {
 
       assert.ok(fs.lstatSync(path.join(fx.repoDir, 'custom-dest/skills/special/CLAUDE.md')).isSymbolicLink());
       assert.ok(fs.lstatSync(path.join(fx.repoDir, 'default-dest/skills/plain/CLAUDE.md')).isSymbolicLink());
+    });
+  });
+
+  describe('sourcePath', () => {
+    // Mirrors GitFixture.addBranchTo, but lets content live under a custom
+    // top-level directory instead of the hardcoded `repo/`.
+    function addBranchUnder(workspaceDir: string, dir: string, name: string, files: Record<string, string>): void {
+      const git = (args: string[]) => execFileSync('git', ['-C', workspaceDir, ...args], { encoding: 'utf8' });
+      git(['checkout', '-q', '-b', name]);
+      for (const [rel, content] of Object.entries(files)) {
+        const full = path.join(workspaceDir, dir, rel);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, content);
+      }
+      git(['add', '.']);
+      git(['-c', 'user.email=test@example.com', '-c', 'user.name=Test', 'commit', '-q', '-m', name]);
+      git(['checkout', '-q', 'primary']);
+    }
+
+    it('enable/list/link all read from a custom sourcePath instead of repo/', async () => {
+      addBranchUnder(fx.workspaceDir, 'skills', 'branchA', { 'AGENTS.md': '# a\n' });
+      const c = new LoadoutCore({
+        repoRoot: fx.repoDir,
+        sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, sourcePath: 'skills' }],
+      });
+
+      const { entries } = await c.list(SOURCE, 'branchA');
+      assert.deepEqual(entries, [{ state: 'OFF', srcRel: 'AGENTS.md', destRel: 'CLAUDE.md' }]);
+
+      const { events } = await c.enable(SOURCE, 'branchA');
+      assert.equal(eventsOfType(events, 'LINK').length, 1);
+      const claude = path.join(fx.repoDir, 'CLAUDE.md');
+      assert.ok(fs.lstatSync(claude).isSymbolicLink());
+      assert.equal(fs.readFileSync(claude, 'utf8'), '# a\n');
+    });
+
+    it('reads from the branch root when sourcePath is "" (the loadout.repos default)', async () => {
+      addBranchUnder(fx.workspaceDir, '.', 'branchA', { 'AGENTS.md': '# a\n' });
+      const c = new LoadoutCore({
+        repoRoot: fx.repoDir,
+        sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, sourcePath: '' }],
+      });
+
+      const { entries } = await c.list(SOURCE, 'branchA');
+      assert.ok(entries.some((e) => e.state !== 'SKIP' && e.srcRel === 'AGENTS.md' && e.destRel === 'CLAUDE.md'));
+
+      await c.enable(SOURCE, 'branchA', 'AGENTS.md');
+      const claude = path.join(fx.repoDir, 'CLAUDE.md');
+      assert.ok(fs.lstatSync(claude).isSymbolicLink());
+      assert.equal(fs.readFileSync(claude, 'utf8'), '# a\n');
+    });
+  });
+
+  describe('rename', () => {
+    it('with rename: {}, mirrors source paths unchanged instead of applying the default <AGENTS>/AGENTS.md rename', async () => {
+      fx.addBranch('branchA', { 'AGENTS.md': '# a\n', 'skills/pdf/SKILL.md': '# pdf\n' });
+      // The fixture's .gitignore only covers the default .claude/CLAUDE.md
+      // destinations — with the rename disabled, destRel keeps the original
+      // filenames, so they need their own gitignore coverage to link.
+      fs.appendFileSync(path.join(fx.repoDir, '.gitignore'), 'AGENTS.md\nskills/\n');
+      const c = new LoadoutCore({
+        repoRoot: fx.repoDir,
+        sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, rename: {} }],
+      });
+
+      const { entries } = await c.list(SOURCE, 'branchA');
+      assert.deepEqual(
+        entries.sort((a, b) => a.srcRel.localeCompare(b.srcRel)),
+        [
+          { state: 'OFF', srcRel: 'AGENTS.md', destRel: 'AGENTS.md' },
+          { state: 'OFF', srcRel: 'skills/pdf/SKILL.md', destRel: 'skills/pdf/SKILL.md' },
+        ]
+      );
+
+      const { events } = await c.enable(SOURCE, 'branchA');
+      assert.equal(eventsOfType(events, 'LINK').length, 2);
+      assert.ok(fs.lstatSync(path.join(fx.repoDir, 'AGENTS.md')).isSymbolicLink());
+      assert.ok(fs.lstatSync(path.join(fx.repoDir, 'skills/pdf/SKILL.md')).isSymbolicLink());
+    });
+
+    it('defaults to {"<AGENTS>": ".claude", "AGENTS.md": "CLAUDE.md"} when unset', async () => {
+      fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
+      const c = new LoadoutCore({
+        repoRoot: fx.repoDir,
+        sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir }],
+      });
+      const { entries } = await c.list(SOURCE, 'branchA');
+      assert.deepEqual(entries, [{ state: 'OFF', srcRel: 'AGENTS.md', destRel: 'CLAUDE.md' }]);
+    });
+
+    it('supports a custom rename mapping beyond the defaults', async () => {
+      fx.addBranch('branchA', { '<AGENTS>/AGENTS.md': '# a\n' });
+      fs.appendFileSync(path.join(fx.repoDir, '.gitignore'), '.codex\nAGENT.md\n');
+      const c = new LoadoutCore({
+        repoRoot: fx.repoDir,
+        sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, rename: { '<AGENTS>': '.codex', 'AGENTS.md': 'AGENT.md' } }],
+      });
+      const { entries } = await c.list(SOURCE, 'branchA');
+      assert.deepEqual(entries, [{ state: 'OFF', srcRel: '<AGENTS>/AGENTS.md', destRel: '.codex/AGENT.md' }]);
     });
   });
 

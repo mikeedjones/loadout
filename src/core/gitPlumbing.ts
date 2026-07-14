@@ -24,6 +24,28 @@ export async function gitInit(dir: string): Promise<void> {
   await git(dir, ['init', '-q']);
 }
 
+// Clones `url` into `dest`. Unlike every other wrapper here, clone doesn't
+// run inside an existing repo dir (there's nothing to `-C` into yet), so it
+// shells out directly rather than through the git(dir, args) helper above.
+// Cleans up a partial `dest` on failure so a retry isn't blocked by git
+// clone's refusal to write into a non-empty directory.
+export async function gitClone(url: string, dest: string): Promise<void> {
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  try {
+    await execFile('git', ['clone', '--', url, dest], { maxBuffer: 10 * 1024 * 1024 });
+  } catch (err) {
+    fs.rmSync(dest, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+// `git fetch` against an existing checkout — used by the "Fetch updates"
+// command for remote-backed sources. --prune keeps stale origin/* refs from
+// lingering once branches are deleted upstream.
+export async function gitFetch(dir: string): Promise<void> {
+  await git(dir, ['fetch', '--prune']);
+}
+
 // Raw `git branch -a --format=%(refname:short)` lines, one ref per line.
 // Cleanup (dedupe local vs. remote-tracking, drop origin/HEAD) is
 // core/branchNames.ts's job, not this wrapper's.
