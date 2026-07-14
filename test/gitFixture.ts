@@ -57,15 +57,35 @@ export class GitFixture {
   // Adds a branch off primary with the given repo/-relative files, then
   // returns to primary — mirrors how a real loadout branch is built.
   addBranch(name: string, files: Record<string, string>): void {
-    sh('git', ['checkout', '-q', '-b', name], this.workspaceDir);
+    this.addBranchTo(this.workspaceDir, name, files);
+  }
+
+  // Same as addBranch, but against an arbitrary tooling-repo checkout — lets
+  // multi-source tests add branches to extraWorkspace() checkouts too.
+  addBranchTo(workspaceDir: string, name: string, files: Record<string, string>): void {
+    sh('git', ['checkout', '-q', '-b', name], workspaceDir);
     for (const [rel, content] of Object.entries(files)) {
-      const full = path.join(this.workspaceDir, 'repo', rel);
+      const full = path.join(workspaceDir, 'repo', rel);
       fs.mkdirSync(path.dirname(full), { recursive: true });
       fs.writeFileSync(full, content);
     }
-    sh('git', ['add', '.'], this.workspaceDir);
-    sh('git', [...GIT_ENV_ARGS, 'commit', '-q', '-m', name], this.workspaceDir);
-    sh('git', ['checkout', '-q', 'primary'], this.workspaceDir);
+    sh('git', ['add', '.'], workspaceDir);
+    sh('git', [...GIT_ENV_ARGS, 'commit', '-q', '-m', name], workspaceDir);
+    sh('git', ['checkout', '-q', 'primary'], workspaceDir);
+  }
+
+  // Creates an additional, independent tooling-repo checkout (its own git
+  // repo with a `primary` branch) sharing this fixture's single target repo
+  // — for multi-source tests, which need several sources landing in one
+  // repoDir. Returns the new checkout's absolute path.
+  extraWorkspace(name: string): string {
+    const dir = path.join(this.root, name);
+    fs.mkdirSync(dir);
+    sh('git', ['init', '-q', '-b', 'primary'], dir);
+    fs.writeFileSync(path.join(dir, 'README.md'), '# fixture\n');
+    sh('git', ['add', '.'], dir);
+    sh('git', [...GIT_ENV_ARGS, 'commit', '-q', '-m', 'init'], dir);
+    return dir;
   }
 
   worktreePath(branch: string): string {

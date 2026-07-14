@@ -1,12 +1,29 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { GitFixture } from '../../test/gitFixture';
 import { LoadoutCore } from './workspace';
-import { WorkspaceEvent } from './types';
+import { RepoSource, WorkspaceEvent } from './types';
 
-function core(fx: GitFixture, extra: Partial<{ dryRun: boolean; force: boolean }> = {}): LoadoutCore {
-  return new LoadoutCore({ workspaceDir: fx.workspaceDir, repoRoot: fx.repoDir, ...extra });
+function refExists(workspaceDir: string, ref: string): boolean {
+  try {
+    execFileSync('git', ['-C', workspaceDir, 'rev-parse', '--verify', `refs/heads/${ref}`], { stdio: 'pipe' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const SOURCE = 'main';
+
+function core(fx: GitFixture, extra: Partial<{ dryRun: boolean; force: boolean; agentsDir: string }> = {}): LoadoutCore {
+  const { agentsDir, ...coreOpts } = extra;
+  return new LoadoutCore({
+    repoRoot: fx.repoDir,
+    sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, agentsDir }],
+    ...coreOpts,
+  });
 }
 
 function eventsOfType<T extends WorkspaceEvent['type']>(
@@ -33,7 +50,7 @@ describe('LoadoutCore', function () {
   it('enable with no src selects every file in the branch and links them', async () => {
     fx.addBranch('branchA', { 'AGENTS.md': '# root\n', 'frontend/AGENTS.md': '# frontend\n' });
 
-    const { events } = await core(fx).enable('branchA');
+    const { events } = await core(fx).enable(SOURCE, 'branchA');
     assert.equal(eventsOfType(events, 'LINK').length, 2);
     assert.ok(fs.existsSync(fx.worktreePath('branchA')));
 
@@ -51,8 +68,8 @@ describe('LoadoutCore', function () {
     fx.addBranch('branchB', { 'frontend/AGENTS.md': '# b\n' });
 
     const c = core(fx);
-    await c.enable('branchA');
-    const { events } = await c.enable('branchB', 'frontend/AGENTS.md');
+    await c.enable(SOURCE, 'branchA');
+    const { events } = await c.enable(SOURCE, 'branchB', 'frontend/AGENTS.md');
 
     assert.equal(eventsOfType(events, 'CONFLICT').length, 0);
     assert.ok(fs.lstatSync(path.join(fx.repoDir, 'CLAUDE.md')).isSymbolicLink(), 'branchA link survives');
@@ -66,8 +83,8 @@ describe('LoadoutCore', function () {
     fx.addBranch('branchB', { 'scripts/AGENTS.md': '# scripts b\n', 'frontend/AGENTS.md': '# frontend b\n' });
 
     const c = core(fx);
-    await c.enable('branchA', 'AGENTS.md');
-    await c.enable('branchB');
+    await c.enable(SOURCE, 'branchA', 'AGENTS.md');
+    await c.enable(SOURCE, 'branchB');
 
     assert.equal(fs.readFileSync(path.join(fx.repoDir, 'CLAUDE.md'), 'utf8'), '# a\n');
     assert.ok(fs.lstatSync(path.join(fx.repoDir, 'scripts', 'CLAUDE.md')).isSymbolicLink());
@@ -85,9 +102,9 @@ describe('LoadoutCore', function () {
     fx.addBranch('branchB', { 'scripts/AGENTS.md': '# scripts b\n', 'frontend/AGENTS.md': '# frontend b\n' });
 
     const c = core(fx);
-    await c.enable('branchA', 'AGENTS.md');
-    await c.enable('branchB');
-    await c.disable('branchB');
+    await c.enable(SOURCE, 'branchA', 'AGENTS.md');
+    await c.enable(SOURCE, 'branchB');
+    await c.disable(SOURCE, 'branchB');
 
     assert.ok(fs.lstatSync(path.join(fx.repoDir, 'CLAUDE.md')).isSymbolicLink());
     assert.equal(fs.existsSync(path.join(fx.repoDir, 'scripts', 'CLAUDE.md')), false);
@@ -103,8 +120,8 @@ describe('LoadoutCore', function () {
     fx.addBranch('branchB', { 'scripts/AGENTS.md': '# scripts b\n' });
 
     const c = core(fx);
-    await c.enable('branchA');
-    await c.enable('branchB');
+    await c.enable(SOURCE, 'branchA');
+    await c.enable(SOURCE, 'branchB');
     assert.ok(fs.existsSync(fx.worktreePath('branchA')));
     assert.ok(fs.existsSync(fx.worktreePath('branchB')));
 
@@ -122,9 +139,9 @@ describe('LoadoutCore', function () {
   it('list reports ON for selected files and OFF for unselected ones', async () => {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n', 'scripts/AGENTS.md': '# scripts\n' });
     const c = core(fx);
-    await c.enable('branchA', 'AGENTS.md');
+    await c.enable(SOURCE, 'branchA', 'AGENTS.md');
 
-    const result = await c.list('branchA');
+    const result = await c.list(SOURCE, 'branchA');
     const byPath = Object.fromEntries(result.entries.map((e) => [e.srcRel, e.state]));
     assert.equal(byPath['AGENTS.md'], 'ON');
     assert.equal(byPath['scripts/AGENTS.md'], 'OFF');
@@ -133,8 +150,8 @@ describe('LoadoutCore', function () {
   it('disable removes just that one link, leaving the rest of the branch linked', async () => {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n', 'scripts/AGENTS.md': '# scripts\n' });
     const c = core(fx);
-    await c.enable('branchA');
-    await c.disable('branchA', 'AGENTS.md');
+    await c.enable(SOURCE, 'branchA');
+    await c.disable(SOURCE, 'branchA', 'AGENTS.md');
 
     assert.equal(fs.existsSync(path.join(fx.repoDir, 'CLAUDE.md')), false);
     assert.ok(fs.lstatSync(path.join(fx.repoDir, 'scripts', 'CLAUDE.md')).isSymbolicLink());
@@ -145,20 +162,20 @@ describe('LoadoutCore', function () {
     fx.addBranch('branchB', { 'AGENTS.md': '# b\n' });
 
     const c = core(fx);
-    await c.enable('branchA', 'AGENTS.md');
-    const { events } = await c.enable('branchB', 'AGENTS.md');
+    await c.enable(SOURCE, 'branchA', 'AGENTS.md');
+    const { events } = await c.enable(SOURCE, 'branchB', 'AGENTS.md');
 
     const conflicts = eventsOfType(events, 'CONFLICT');
     assert.equal(conflicts.length, 1);
     assert.equal(conflicts[0].destRel, 'CLAUDE.md');
-    const owners = conflicts[0].owners.map((o) => `${o.branch}:${o.srcRel}`);
-    assert.deepEqual(owners.sort(), ['branchA:AGENTS.md', 'branchB:AGENTS.md']);
+    const owners = conflicts[0].owners.map((o) => `${o.source}:${o.branch}:${o.srcRel}`);
+    assert.deepEqual(owners.sort(), [`${SOURCE}:branchA:AGENTS.md`, `${SOURCE}:branchB:AGENTS.md`]);
     assert.equal(fs.existsSync(path.join(fx.repoDir, 'CLAUDE.md')), false, 'neither side should win silently');
 
     const status = await c.status();
     assert.deepEqual(status.clashes, ['CLAUDE.md']);
 
-    const resolved = await c.disable('branchB', 'AGENTS.md');
+    const resolved = await c.disable(SOURCE, 'branchB', 'AGENTS.md');
     assert.equal(eventsOfType(resolved.events, 'CONFLICT').length, 0);
     assert.ok(fs.lstatSync(path.join(fx.repoDir, 'CLAUDE.md')).isSymbolicLink());
     assert.deepEqual((await c.status()).clashes, []);
@@ -167,7 +184,7 @@ describe('LoadoutCore', function () {
   it('clean removes symlinks but keeps the selection, so link restores them — and does not report a clash', async () => {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
     const c = core(fx);
-    await c.enable('branchA');
+    await c.enable(SOURCE, 'branchA');
     await c.clean();
 
     assert.equal(fs.existsSync(path.join(fx.repoDir, 'CLAUDE.md')), false);
@@ -183,10 +200,10 @@ describe('LoadoutCore', function () {
   it('disabling every file from a branch clears its selection, removes links, and prunes its worktree', async () => {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
     const c = core(fx);
-    await c.enable('branchA');
+    await c.enable(SOURCE, 'branchA');
     assert.ok(fs.existsSync(fx.worktreePath('branchA')));
 
-    const { events } = await c.disable('branchA');
+    const { events } = await c.disable(SOURCE, 'branchA');
     assert.deepEqual(eventsOfType(events, 'UNWORKTREE'), [{ type: 'UNWORKTREE', branch: 'branchA' }]);
     assert.equal(fs.existsSync(path.join(fx.repoDir, 'CLAUDE.md')), false);
     assert.doesNotMatch(fx.worktreeList(), /worktrees[/\\]branchA/);
@@ -202,7 +219,7 @@ describe('LoadoutCore', function () {
     const beforeManifest = fx.readIfExists(path.join(fx.workspaceDir, '.loadout.manifest'));
     const beforeWorktrees = fs.existsSync(path.join(fx.workspaceDir, '.loadout', 'worktrees'));
 
-    const { events } = await core(fx, { dryRun: true }).enable('branchA');
+    const { events } = await core(fx, { dryRun: true }).enable(SOURCE, 'branchA');
     assert.ok(eventsOfType(events, 'DRY').length > 0);
 
     assert.deepEqual(fx.snapshotRepoTree(), beforeTree);
@@ -217,7 +234,7 @@ describe('LoadoutCore', function () {
     // the fixture's default ".claude"/"CLAUDE.md" root .gitignore patterns.
     fx.addBranch('branchA', { 'notes/readme.txt': '# notes\n' });
     const c = core(fx);
-    const { events } = await c.enable('branchA', 'notes/readme.txt');
+    const { events } = await c.enable(SOURCE, 'branchA', 'notes/readme.txt');
 
     const skips = eventsOfType(events, 'SKIP');
     assert.equal(skips.length, 1);
@@ -237,7 +254,7 @@ describe('LoadoutCore', function () {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
     fs.writeFileSync(path.join(fx.repoDir, 'CLAUDE.md'), 'real file, not ours\n');
 
-    const { events } = await core(fx).enable('branchA', 'AGENTS.md');
+    const { events } = await core(fx).enable(SOURCE, 'branchA', 'AGENTS.md');
     const skips = eventsOfType(events, 'SKIP');
     assert.equal(skips.length, 1);
     assert.equal(skips[0].code, 'DEST_EXISTS');
@@ -255,7 +272,7 @@ describe('LoadoutCore', function () {
     // branchFiles never validates against '..' segments either. destRelFor
     // only renames the trailing "AGENTS.md" component, so the leading '..'
     // segments survive unchanged into destRel too.
-    const { events } = await c.enable('branchA', '../../escaped/AGENTS.md');
+    const { events } = await c.enable(SOURCE, 'branchA', '../../escaped/AGENTS.md');
 
     const skips = eventsOfType(events, 'SKIP');
     assert.equal(skips.length, 1);
@@ -279,9 +296,9 @@ describe('LoadoutCore', function () {
     // itself (the literal "<AGENTS>/notes.txt" path looked up in the
     // worktree) has none — covers the guard's dest-side check independently
     // of the src-side one.
-    const c = new LoadoutCore({ workspaceDir: fx.workspaceDir, repoRoot: fx.repoDir, agentsDir: '../evil' });
+    const c = core(fx, { agentsDir: '../evil' });
 
-    const { events } = await c.enable('branchA', '<AGENTS>/notes.txt');
+    const { events } = await c.enable(SOURCE, 'branchA', '<AGENTS>/notes.txt');
 
     const skips = eventsOfType(events, 'SKIP');
     assert.equal(skips.length, 1);
@@ -294,8 +311,178 @@ describe('LoadoutCore', function () {
     fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
     fs.writeFileSync(path.join(fx.repoDir, 'CLAUDE.md'), 'real file, not ours\n');
 
-    const { events } = await core(fx, { force: true }).enable('branchA', 'AGENTS.md');
+    const { events } = await core(fx, { force: true }).enable(SOURCE, 'branchA', 'AGENTS.md');
     assert.equal(eventsOfType(events, 'SKIP').length, 0);
     assert.ok(fs.lstatSync(path.join(fx.repoDir, 'CLAUDE.md')).isSymbolicLink());
+  });
+
+  describe('multi-source', () => {
+    // Two independent tooling checkouts sharing one target repoDir, each
+    // with its own destPrefix — the core scenario `loadout.repos` exists for.
+    function twoSourceCore(fx: GitFixture, sourceB: string, extra: Partial<RepoSource>[] = []): LoadoutCore {
+      return new LoadoutCore({
+        repoRoot: fx.repoDir,
+        sources: [
+          { name: 'a', workspaceDir: fx.workspaceDir, destPrefix: 'packages/a', ...extra[0] },
+          { name: 'b', workspaceDir: sourceB, destPrefix: 'packages/b', ...extra[1] },
+        ],
+      });
+    }
+
+    it('links two sources under their own destPrefix independently', async () => {
+      const wsB = fx.extraWorkspace('other-tooling');
+      fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
+      fx.addBranchTo(wsB, 'branchB', { 'AGENTS.md': '# b\n' });
+
+      const c = twoSourceCore(fx, wsB);
+      await c.enable('a', 'branchA');
+      await c.enable('b', 'branchB');
+
+      assert.ok(fs.lstatSync(path.join(fx.repoDir, 'packages/a/CLAUDE.md')).isSymbolicLink());
+      assert.ok(fs.lstatSync(path.join(fx.repoDir, 'packages/b/CLAUDE.md')).isSymbolicLink());
+      assert.equal(fs.readFileSync(path.join(fx.repoDir, 'packages/a/CLAUDE.md'), 'utf8'), '# a\n');
+      assert.equal(fs.readFileSync(path.join(fx.repoDir, 'packages/b/CLAUDE.md'), 'utf8'), '# b\n');
+    });
+
+    it('flags a cross-source clash naming both sources, and neither side links', async () => {
+      const wsB = fx.extraWorkspace('other-tooling');
+      fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
+      fx.addBranchTo(wsB, 'branchB', { 'AGENTS.md': '# b\n' });
+
+      // Same destPrefix on both sources this time, so they collide.
+      const c = twoSourceCore(fx, wsB, [{ destPrefix: 'shared' }, { destPrefix: 'shared' }]);
+      await c.enable('a', 'branchA');
+      const { events } = await c.enable('b', 'branchB');
+
+      const conflicts = eventsOfType(events, 'CONFLICT');
+      assert.equal(conflicts.length, 1);
+      assert.equal(conflicts[0].destRel, 'shared/CLAUDE.md');
+      const owners = conflicts[0].owners.map((o) => o.source).sort();
+      assert.deepEqual(owners, ['a', 'b']);
+      assert.equal(fs.existsSync(path.join(fx.repoDir, 'shared', 'CLAUDE.md')), false);
+    });
+
+    it("disabling one source's selection leaves the other source's manifest/links untouched", async () => {
+      const wsB = fx.extraWorkspace('other-tooling');
+      fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
+      fx.addBranchTo(wsB, 'branchB', { 'AGENTS.md': '# b\n' });
+
+      const c = twoSourceCore(fx, wsB);
+      await c.enable('a', 'branchA');
+      await c.enable('b', 'branchB');
+      await c.disable('a', 'branchA');
+
+      assert.equal(fs.existsSync(path.join(fx.repoDir, 'packages/a/CLAUDE.md')), false);
+      assert.ok(fs.lstatSync(path.join(fx.repoDir, 'packages/b/CLAUDE.md')).isSymbolicLink());
+
+      const status = await c.status();
+      assert.ok(!status.selection.some((e) => e.source === 'a'));
+      assert.ok(status.selection.some((e) => e.source === 'b'));
+    });
+
+    it('consolidate stays scoped to the one named source', async () => {
+      const wsB = fx.extraWorkspace('other-tooling');
+      fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
+      fx.addBranchTo(wsB, 'branchB', { 'AGENTS.md': '# b\n' });
+
+      const c = twoSourceCore(fx, wsB);
+      await c.enable('a', 'branchA');
+      await c.enable('b', 'branchB');
+
+      const { events } = await c.consolidate('a', 'consolidated-a');
+      const created = eventsOfType(events, 'CONSOLIDATE');
+      assert.equal(created.length, 1);
+      assert.equal(created[0].fileCount, 1);
+
+      // The new branch was created in source a's checkout, not b's.
+      assert.ok(refExists(fx.workspaceDir, 'consolidated-a'));
+      assert.ok(!refExists(wsB, 'consolidated-a'));
+    });
+
+    it("a pathOverrides entry redirects one skill's files without affecting siblings", async () => {
+      fx.addBranch('branchA', {
+        'skills/special/AGENTS.md': '# special\n',
+        'skills/plain/AGENTS.md': '# plain\n',
+      });
+      const c = new LoadoutCore({
+        repoRoot: fx.repoDir,
+        sources: [
+          {
+            name: SOURCE,
+            workspaceDir: fx.workspaceDir,
+            destPrefix: 'default-dest',
+            pathOverrides: [{ match: 'skills/special', destPrefix: 'custom-dest' }],
+          },
+        ],
+      });
+
+      await c.enable(SOURCE, 'branchA');
+
+      assert.ok(fs.lstatSync(path.join(fx.repoDir, 'custom-dest/skills/special/CLAUDE.md')).isSymbolicLink());
+      assert.ok(fs.lstatSync(path.join(fx.repoDir, 'default-dest/skills/plain/CLAUDE.md')).isSymbolicLink());
+    });
+  });
+
+  describe('setDestOverride', () => {
+    it("fully overrides one file's destination, bypassing destPrefix entirely", async () => {
+      fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
+      const c = new LoadoutCore({
+        repoRoot: fx.repoDir,
+        sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, destPrefix: 'default-dest' }],
+      });
+      await c.enable(SOURCE, 'branchA', 'AGENTS.md');
+      assert.ok(fs.lstatSync(path.join(fx.repoDir, 'default-dest/CLAUDE.md')).isSymbolicLink());
+
+      await c.setDestOverride(SOURCE, 'branchA', 'AGENTS.md', 'bespoke/CLAUDE.md');
+
+      assert.equal(fs.existsSync(path.join(fx.repoDir, 'default-dest/CLAUDE.md')), false);
+      assert.ok(fs.lstatSync(path.join(fx.repoDir, 'bespoke/CLAUDE.md')).isSymbolicLink());
+
+      const status = await c.status();
+      const entry = status.selection.find((e) => e.srcRel === 'AGENTS.md');
+      assert.equal(entry?.destOverride, 'bespoke/CLAUDE.md');
+      assert.equal(entry?.destRel, 'bespoke/CLAUDE.md');
+    });
+
+    it('resolves an existing clash by moving one side out of the way', async () => {
+      fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
+      fx.addBranch('branchB', { 'AGENTS.md': '# b\n' });
+      const c = core(fx);
+      await c.enable(SOURCE, 'branchA', 'AGENTS.md');
+      await c.enable(SOURCE, 'branchB', 'AGENTS.md');
+      assert.deepEqual((await c.status()).clashes, ['CLAUDE.md']);
+
+      await c.setDestOverride(SOURCE, 'branchB', 'AGENTS.md', 'moved/CLAUDE.md');
+
+      const status = await c.status();
+      assert.deepEqual(status.clashes, []);
+      assert.ok(fs.lstatSync(path.join(fx.repoDir, 'CLAUDE.md')).isSymbolicLink());
+      assert.ok(fs.lstatSync(path.join(fx.repoDir, 'moved', 'CLAUDE.md')).isSymbolicLink());
+    });
+
+    it('creates a new clash when overridden onto an already-occupied destination', async () => {
+      fx.addBranch('branchA', { 'AGENTS.md': '# a\n', 'other.txt': '# other\n' });
+      const c = core(fx);
+      await c.enable(SOURCE, 'branchA', 'AGENTS.md');
+      await c.enable(SOURCE, 'branchA', 'other.txt');
+      await c.fixGitignore(['other.txt']);
+      await c.link();
+      assert.ok(fs.lstatSync(path.join(fx.repoDir, 'other.txt')).isSymbolicLink());
+
+      const { events } = await c.setDestOverride(SOURCE, 'branchA', 'other.txt', 'CLAUDE.md');
+      assert.equal(eventsOfType(events, 'CONFLICT').length, 1);
+      assert.deepEqual((await c.status()).clashes, ['CLAUDE.md']);
+    });
+
+    it('clearing an override (undefined) resets the file to its default destination', async () => {
+      fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
+      const c = core(fx);
+      await c.enable(SOURCE, 'branchA', 'AGENTS.md');
+      await c.setDestOverride(SOURCE, 'branchA', 'AGENTS.md', 'bespoke/CLAUDE.md');
+      await c.setDestOverride(SOURCE, 'branchA', 'AGENTS.md', undefined);
+
+      assert.equal(fs.existsSync(path.join(fx.repoDir, 'bespoke', 'CLAUDE.md')), false);
+      assert.ok(fs.lstatSync(path.join(fx.repoDir, 'CLAUDE.md')).isSymbolicLink());
+    });
   });
 });

@@ -140,6 +140,11 @@
         "command": "loadout.initialize",
         "title": "Loadout: Initialize…",
         "icon": "$(rocket)"
+      },
+      {
+        "command": "loadout.setDestOverride",
+        "title": "Loadout: Set destination…",
+        "icon": "$(edit)"
       }
     ],
     "menus": {
@@ -180,6 +185,11 @@
           "command": "loadout.deselectAllInBranch",
           "when": "view == loadout.branches && viewItem == branchNode",
           "group": "inline@2"
+        },
+        {
+          "command": "loadout.setDestOverride",
+          "when": "(view == loadout.branches || view == loadout.selection) && viewItem == fileNode",
+          "group": "inline@3"
         }
       ]
     },
@@ -189,12 +199,62 @@
         "loadout.workspaceRoot": {
           "type": "string",
           "default": "",
-          "description": "Absolute path to the loadout tooling repo (a checkout containing a repo/ dir on each of its branches). Leave empty to auto-detect from the open workspace folders."
+          "description": "Absolute path to the loadout tooling repo (a checkout containing a repo/ dir on each of its branches). Leave empty to auto-detect from the open workspace folders. Ignored when loadout.repos is non-empty."
         },
         "loadout.repoRoot": {
           "type": "string",
           "default": "",
           "description": "Absolute path to the target project repo, where linked files land. Leave empty to use the first workspace folder."
+        },
+        "loadout.repos": {
+          "type": "array",
+          "default": [],
+          "description": "Configure multiple skills repositories at once, each with its own tooling-repo checkout and destination subpath under the target repo. Leave empty to use loadout.workspaceRoot / auto-detection for a single repo.",
+          "items": {
+            "type": "object",
+            "required": ["name", "workspaceRoot"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Unique label for this repo, shown in the sidebar."
+              },
+              "workspaceRoot": {
+                "type": "string",
+                "description": "Absolute path to this skills repo's tooling checkout (a checkout containing a repo/ dir on each of its branches). A relative path is resolved against the first workspace folder."
+              },
+              "destPrefix": {
+                "type": "string",
+                "default": "",
+                "description": "Subpath under the target repo where this repo's files land, e.g. packages/backend."
+              },
+              "agentsDir": {
+                "type": "string",
+                "description": "Overrides the default .claude destination dir name for this repo only."
+              },
+              "agentsMdFile": {
+                "type": "string",
+                "description": "Overrides the default CLAUDE.md destination filename for this repo only."
+              },
+              "pathOverrides": {
+                "type": "array",
+                "description": "Bulk destination overrides for specific skills/files within this repo, matched by exact source path or directory prefix. The first matching entry wins.",
+                "items": {
+                  "type": "object",
+                  "required": ["match", "destPrefix"],
+                  "properties": {
+                    "match": {
+                      "type": "string",
+                      "description": "A source path (relative to the branch's repo/ dir) or directory prefix, e.g. skills/my-skill."
+                    },
+                    "destPrefix": {
+                      "type": "string",
+                      "description": "Destination subpath to use instead of this repo's destPrefix for files matching `match`."
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }
