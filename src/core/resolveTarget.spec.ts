@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { GitFixture } from '../../test/gitFixture';
-import { resolveTarget } from './resolveTarget';
+import { parseCfgRepos, resolveTarget } from './resolveTarget';
 
 function firstWorkspaceDir(target: Awaited<ReturnType<typeof resolveTarget>>): string | undefined {
   return target.sources[0]?.workspaceDir;
@@ -193,5 +193,50 @@ describe('resolveTarget', () => {
       assert.equal(target.sources.length, 1);
       assert.equal(target.sources[0].workspaceDir, fx.workspaceDir);
     });
+  });
+});
+
+describe('parseCfgRepos', () => {
+  it('drops entries missing name or workspaceRoot', () => {
+    const parsed = parseCfgRepos([
+      { name: 'ok', workspaceRoot: '/a' },
+      { name: 'no-root' },
+      { workspaceRoot: '/b' },
+      null,
+      'not-an-object',
+    ]);
+    assert.deepEqual(parsed, [
+      { name: 'ok', workspaceRoot: '/a', destPrefix: undefined, agentsDir: undefined, agentsMdFile: undefined, pathOverrides: undefined },
+    ]);
+  });
+
+  it('passes optional string fields through when present', () => {
+    const parsed = parseCfgRepos([
+      { name: 'repo', workspaceRoot: '/a', destPrefix: 'packages/repo', agentsDir: '.agents', agentsMdFile: 'AGENTS.md' },
+    ]);
+    assert.deepEqual(parsed[0], {
+      name: 'repo',
+      workspaceRoot: '/a',
+      destPrefix: 'packages/repo',
+      agentsDir: '.agents',
+      agentsMdFile: 'AGENTS.md',
+      pathOverrides: undefined,
+    });
+  });
+
+  it('ignores non-string optional fields', () => {
+    const parsed = parseCfgRepos([{ name: 'repo', workspaceRoot: '/a', destPrefix: 42 }]);
+    assert.equal(parsed[0].destPrefix, undefined);
+  });
+
+  it('passes pathOverrides through when it is an array', () => {
+    const overrides = [{ match: 'skills/foo', destPrefix: 'custom/foo' }];
+    const parsed = parseCfgRepos([{ name: 'repo', workspaceRoot: '/a', pathOverrides: overrides }]);
+    assert.deepEqual(parsed[0].pathOverrides, overrides);
+  });
+
+  it('drops pathOverrides when it is not an array', () => {
+    const parsed = parseCfgRepos([{ name: 'repo', workspaceRoot: '/a', pathOverrides: 'nope' }]);
+    assert.equal(parsed[0].pathOverrides, undefined);
   });
 });

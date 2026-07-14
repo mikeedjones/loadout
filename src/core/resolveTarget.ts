@@ -21,6 +21,26 @@ export interface RawRepoConfig {
   pathOverrides?: PathOverride[];
 }
 
+// Normalizes one `loadout.repos` settings array (raw, unvalidated JSON) into
+// RawRepoConfig[], dropping entries missing the required name/workspaceRoot
+// strings. The vscode-facing wrapper that reads the setting lives in
+// extension.ts.
+export function parseCfgRepos(raw: unknown[]): RawRepoConfig[] {
+  return raw
+    .filter(
+      (r): r is Record<string, unknown> =>
+        !!r && typeof (r as any).name === 'string' && typeof (r as any).workspaceRoot === 'string'
+    )
+    .map((r) => ({
+      name: r.name as string,
+      workspaceRoot: r.workspaceRoot as string,
+      destPrefix: typeof r.destPrefix === 'string' ? r.destPrefix : undefined,
+      agentsDir: typeof r.agentsDir === 'string' ? r.agentsDir : undefined,
+      agentsMdFile: typeof r.agentsMdFile === 'string' ? r.agentsMdFile : undefined,
+      pathOverrides: Array.isArray(r.pathOverrides) ? (r.pathOverrides as PathOverride[]) : undefined,
+    }));
+}
+
 export interface Target {
   repoRoot: string | undefined;
   sources: RepoSource[];

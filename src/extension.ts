@@ -3,9 +3,11 @@ import * as path from 'path';
 
 import { LoadoutCore } from './core/workspace';
 import { initTooling } from './core/init';
-import { resolveTarget as resolveTargetCore, RawRepoConfig, Target } from './core/resolveTarget';
-import { ListEntry, SelectionEntry, StatusResult, WorkspaceEvent } from './core/types';
-import { clashEvents, formatEventLine, summariseEvents } from './format';
+import { parseCfgRepos, resolveTarget as resolveTargetCore, RawRepoConfig, Target } from './core/resolveTarget';
+import { ListEntry, StatusResult, WorkspaceEvent } from './core/types';
+import { formatEventLine } from './format';
+import { OpResult, planConsolidateResult, planReport } from './reportPlan';
+import { buildBranchFileRows, buildSelectionRows, filterBranchNames } from './treeViewModel';
 
 let output: vscode.OutputChannel;
 let statusBarItem: vscode.StatusBarItem;
@@ -40,17 +42,7 @@ function getConfig(): vscode.WorkspaceConfiguration {
 }
 
 function readCfgRepos(): RawRepoConfig[] {
-  const raw = getConfig().get<any[]>('repos') || [];
-  return raw
-    .filter((r) => r && typeof r.name === 'string' && typeof r.workspaceRoot === 'string')
-    .map((r) => ({
-      name: r.name,
-      workspaceRoot: r.workspaceRoot,
-      destPrefix: typeof r.destPrefix === 'string' ? r.destPrefix : undefined,
-      agentsDir: typeof r.agentsDir === 'string' ? r.agentsDir : undefined,
-      agentsMdFile: typeof r.agentsMdFile === 'string' ? r.agentsMdFile : undefined,
-      pathOverrides: Array.isArray(r.pathOverrides) ? r.pathOverrides : undefined,
-    }));
+  return parseCfgRepos(getConfig().get<any[]>('repos') || []);
 }
 
 async function resolveTarget(): Promise<Target> {
@@ -79,13 +71,6 @@ const NOT_FOUND_HINT = 'Open the loadout tooling repo, or set loadout.workspaceR
 // the core runs in-process, and every WorkspaceEvent it returns is logged to
 // the output channel the same way the script's stdout/stderr used to be.
 // ---------------------------------------------------------------------------
-interface OpResult {
-  events: WorkspaceEvent[];
-  failed: boolean;
-  errorMessage?: string;
-  notFound?: boolean;
-}
-
 async function runOp(
   opts: { dryRun?: boolean; force?: boolean },
   fn: (core: LoadoutCore) => Promise<{ events: WorkspaceEvent[] }>
@@ -176,10 +161,11 @@ class SelectionProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
   }
 
   getChildren(): vscode.ProviderResult<vscode.TreeItem[]> {
-    if (state.status.error) return [errorTreeItem(state.status.error)];
+    const model = buildSelectionRows(state.status, state.sourceNames);
 
-    const selection = state.status.selection || [];
-    if (!selection.length) {
+    if (model.kind === 'error') return [errorTreeItem(model.message)];
+
+    if (model.kind === 'empty') {
       const item = new vscode.TreeItem(
         'Nothing selected — tick files under Browse branches, or use its select-all icon on a branch.',
         vscode.TreeItemCollapsibleState.None
@@ -188,44 +174,21 @@ class SelectionProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
       return [item];
     }
 
-    const repoRoot = state.status.repoRoot || '';
-    const multiSource = state.sourceNames.length > 1;
-    // A selected file that isn't in the linked-files set failed to link —
-    // but that's not necessarily a clash: it could just be unsynced since a
-    // `clean` (which deliberately removes links without touching the
-    // selection). `clashes` is what actually distinguishes the two — see
-    // README: "Handling clashes".
-    const linked = new Set(state.status.linkedFiles || []);
-    const clashing = new Set(state.status.clashes || []);
-    return selection.map((entry: SelectionEntry) => {
-      const isLinked = linked.has(entry.destRel);
-      const item = new LoadoutTreeItem(entry.destRel, vscode.TreeItemCollapsibleState.None);
-      const dest = path.join(repoRoot, entry.destRel);
-      item.description = multiSource
-        ? `${entry.source} · ${entry.branch}:${entry.srcRel}`
-        : `${entry.branch}:${entry.srcRel}`;
+    return model.rows.map((row) => {
+      const item = new LoadoutTreeItem(row.destRel, vscode.TreeItemCollapsibleState.None);
+      item.description = row.description;
       item.checkboxState = vscode.TreeItemCheckboxState.Checked;
       item.contextValue = 'fileNode';
-      item.loadout = { source: entry.source, branch: entry.branch, srcRel: entry.srcRel };
-      const overrideNote = entry.destOverride ? '\n(custom destination)' : '';
-      if (isLinked) {
+      item.loadout = { source: row.source, branch: row.branch, srcRel: row.srcRel };
+      item.tooltip = row.tooltip;
+      if (row.status === 'linked') {
         item.iconPath = new vscode.ThemeIcon('file-symlink-file');
-        item.resourceUri = vscode.Uri.file(dest);
-        item.tooltip = `${dest}\nfrom ${entry.source}:${entry.branch}:${entry.srcRel}${overrideNote}`;
-        item.command = { command: 'loadout.openLinkedFile', title: 'Open', arguments: [dest] };
-      } else if (clashing.has(entry.destRel)) {
+        item.resourceUri = vscode.Uri.file(row.dest);
+        item.command = { command: 'loadout.openLinkedFile', title: 'Open', arguments: [row.dest] };
+      } else if (row.status === 'clashing') {
         item.iconPath = new vscode.ThemeIcon('warning', new vscode.ThemeColor('problemsWarningIcon.foreground'));
-        item.tooltip =
-          `${dest}\nselected from ${entry.source}:${entry.branch}:${entry.srcRel}${overrideNote}, but not currently linked.\n` +
-          'This is a clash with another selected file that maps to the same ' +
-          'destination — see the Output channel for the CONFLICT line, then ' +
-          'uncheck one of the two (or use Set destination… to move one).';
       } else {
         item.iconPath = new vscode.ThemeIcon('sync');
-        item.tooltip =
-          `${dest}\nselected from ${entry.source}:${entry.branch}:${entry.srcRel}${overrideNote}, but not currently linked.\n` +
-          'Run Link to sync it in — this usually just means nothing has been ' +
-          'synced since a Clean.';
       }
       return item;
     });
@@ -246,33 +209,31 @@ class BranchesProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
   // Lists a branch's files (cached) as checkbox tree items — ON entries
   // reflect the current selection, toggling calls enable/disable.
   async loadBranchFiles(source: string, branch: string): Promise<vscode.TreeItem[]> {
-    const cacheKey = `${source} ${branch}`;
+    const cacheKey = `${source} ${branch}`;
     const cached = this.branchFilesCache.get(cacheKey);
     if (cached) return cached;
 
-    const items: vscode.TreeItem[] = [];
+    let rows: ReturnType<typeof buildBranchFileRows> = [];
     const core = getCore(await resolveTarget());
     if (core) {
       try {
         const { entries } = await core.list(source, branch);
-        for (const entry of entries as ListEntry[]) {
-          if (entry.state === 'SKIP') continue;
-          const item = new LoadoutTreeItem(entry.srcRel, vscode.TreeItemCollapsibleState.None);
-          item.description = entry.destRel;
-          item.iconPath = new vscode.ThemeIcon('file');
-          item.contextValue = 'fileNode';
-          item.checkboxState =
-            entry.state === 'ON' ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked;
-          item.loadout = { source, branch, srcRel: entry.srcRel };
-          if (entry.state === 'ON' && entry.destOverride) {
-            item.tooltip = `custom destination: ${entry.destOverride}`;
-          }
-          items.push(item);
-        }
+        rows = buildBranchFileRows(entries as ListEntry[]);
       } catch (err: any) {
         logLine(`! ${err.message}`);
       }
     }
+
+    const items = rows.map((row) => {
+      const item = new LoadoutTreeItem(row.srcRel, vscode.TreeItemCollapsibleState.None);
+      item.description = row.destRel;
+      item.iconPath = new vscode.ThemeIcon('file');
+      item.contextValue = 'fileNode';
+      item.checkboxState = row.checked ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked;
+      item.loadout = { source, branch, srcRel: row.srcRel };
+      if (row.tooltip) item.tooltip = row.tooltip;
+      return item;
+    });
     this.branchFilesCache.set(cacheKey, items);
     return items;
   }
@@ -287,9 +248,8 @@ class BranchesProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
 
   private branchNodesFor(source: string): vscode.TreeItem[] {
     const branches = state.branchesBySource.get(source) || [];
-    const needle = branchFilter.toLowerCase();
-    const names = needle ? branches.filter((name) => name.toLowerCase().includes(needle)) : branches;
-    if (needle && !names.length) {
+    const names = filterBranchNames(branches, branchFilter);
+    if (branchFilter && !names.length) {
       const item = new vscode.TreeItem(`No branches match "${branchFilter}"`, vscode.TreeItemCollapsibleState.None);
       item.iconPath = new vscode.ThemeIcon('info');
       return [item];
@@ -394,48 +354,30 @@ async function fixGitignoreAndRetry(verb: string, destRels: string[], retry: (co
 }
 
 function reportResult(verb: string, res: OpResult): void {
-  if (res.notFound) {
-    vscode.window.showErrorMessage(
-      `Loadout: ${res.errorMessage}`,
-      'Show output'
-    ).then((pick) => {
-      if (pick === 'Show output') output.show(true);
-    });
-    return;
-  }
-  if (res.failed) {
-    vscode.window.showErrorMessage(`Loadout: ${verb} failed — ${res.errorMessage || 'see output'}`, 'Show output')
-      .then((p) => { if (p === 'Show output') output.show(true); });
-    return;
-  }
-
-  const summary = summariseEvents(res.events);
-  const notGitignored = res.events.filter(
-    (e): e is Extract<WorkspaceEvent, { type: 'SKIP' }> => e.type === 'SKIP' && e.code === 'NOT_GITIGNORED'
-  );
-  if (notGitignored.length) {
-    const noun = notGitignored.length === 1 ? 'file' : 'files';
-    vscode.window.showWarningMessage(
-      `Loadout: ${verb} done (${summary}) — ${notGitignored.length} ${noun} skipped (no matching .gitignore pattern).`,
-      'Add to .gitignore & retry', 'Show output'
-    ).then((pick) => {
-      if (pick === 'Show output') { output.show(true); return; }
-      if (pick === 'Add to .gitignore & retry') {
-        fixGitignoreAndRetry(verb, notGitignored.map((e) => e.destRel), (core) => core.link());
-      }
-    });
-    return;
-  }
-
-  const clashes = clashEvents(res.events);
-  if (clashes.length) {
-    const noun = clashes.length === 1 ? 'clash' : 'clashes';
-    vscode.window.showWarningMessage(
-      `Loadout: ${verb} done (${summary}) — ${clashes.length} ${noun} left unlinked, see Selection.`,
-      'Show output'
-    ).then((p) => { if (p === 'Show output') output.show(true); });
-  } else {
-    vscode.window.showInformationMessage(`Loadout: ${verb} done (${summary}).`);
+  const plan = planReport(verb, res);
+  switch (plan.kind) {
+    case 'notFound':
+    case 'failed':
+      vscode.window.showErrorMessage(plan.message, 'Show output').then((p) => {
+        if (p === 'Show output') output.show(true);
+      });
+      return;
+    case 'gitignoreWarning':
+      vscode.window.showWarningMessage(plan.message, 'Add to .gitignore & retry', 'Show output').then((pick) => {
+        if (pick === 'Show output') { output.show(true); return; }
+        if (pick === 'Add to .gitignore & retry') {
+          fixGitignoreAndRetry(verb, plan.skippedDestRels, (core) => core.link());
+        }
+      });
+      return;
+    case 'clashWarning':
+      vscode.window.showWarningMessage(plan.message, 'Show output').then((p) => {
+        if (p === 'Show output') output.show(true);
+      });
+      return;
+    case 'info':
+      vscode.window.showInformationMessage(plan.message);
+      return;
   }
 }
 
@@ -669,25 +611,21 @@ async function cmdConsolidate(): Promise<void> {
 }
 
 function reportConsolidateResult(res: OpResult, branch: string): void {
-  if (res.notFound || res.failed) {
-    reportResult(`consolidate into ${branch}`, res);
-    return;
+  const plan = planConsolidateResult(res, branch);
+  switch (plan.kind) {
+    case 'notFound':
+    case 'failed':
+      reportResult(`consolidate into ${branch}`, res);
+      return;
+    case 'created':
+      vscode.window.showInformationMessage(plan.message);
+      return;
+    case 'noop':
+      vscode.window.showWarningMessage(plan.message, 'Show output').then((p) => {
+        if (p === 'Show output') output.show(true);
+      });
+      return;
   }
-  const created = res.events.find(
-    (e): e is Extract<WorkspaceEvent, { type: 'CONSOLIDATE' }> => e.type === 'CONSOLIDATE'
-  );
-  if (created) {
-    vscode.window.showInformationMessage(
-      `Loadout: created branch '${created.branch}' with ${created.fileCount} file(s).`
-    );
-    return;
-  }
-  const warn = res.events.find((e): e is Extract<WorkspaceEvent, { type: 'WARN' }> => e.type === 'WARN');
-  vscode.window
-    .showWarningMessage(`Loadout: consolidate did nothing${warn ? ` — ${warn.text}` : ''}.`, 'Show output')
-    .then((p) => {
-      if (p === 'Show output') output.show(true);
-    });
 }
 
 // Scaffolds a new tooling repo — the same steps the README used to walk
