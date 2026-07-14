@@ -150,10 +150,19 @@
         "command": "loadout.fetchUpdates",
         "title": "Loadout: Fetch updates…",
         "icon": "$(cloud-download)"
+      },
+      {
+        "command": "loadout.fixBranchGitignore",
+        "title": "Loadout: Add branch's skipped files to .gitignore"
       }
     ],
     "menus": {
       "view/title": [
+        {
+          "command": "loadout.refresh",
+          "when": "view == loadout.selection || view == loadout.branches",
+          "group": "navigation@0"
+        },
         {
           "command": "loadout.initialize",
           "when": "view == loadout.selection",

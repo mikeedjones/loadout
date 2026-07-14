@@ -25,7 +25,7 @@ export interface StatusResult {
 export type ListEntry =
   | { state: 'ON'; srcRel: string; destRel: string; destOverride?: string }
   | { state: 'OFF'; srcRel: string; destRel: string }
-  | { state: 'SKIP'; srcRel: string; reason: string };
+  | { state: 'SKIP'; srcRel: string; destRel: string; reason: string };
 
 export interface ListResult {
   branch: string;

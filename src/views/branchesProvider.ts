@@ -22,24 +22,27 @@ export class BranchesProvider implements vscode.TreeDataProvider<vscode.TreeItem
   }
 
   // Lists a branch's files (cached) as checkbox tree items — ON entries
-  // reflect the current selection, toggling calls enable/disable.
+  // reflect the current selection, toggling calls enable/disable. A branch
+  // with files skipped for not being gitignored yet gets one extra warning
+  // row explaining why (and how to fix it) instead of just looking empty —
+  // see notGitignoredDestRels in ../treeViewModel.
   async loadBranchFiles(source: string, branch: string): Promise<vscode.TreeItem[]> {
     const cacheKey = `${source} ${branch}`;
     const cached = this.branchFilesCache.get(cacheKey);
     if (cached) return cached;
 
-    let rows: ReturnType<typeof buildBranchFileRows> = [];
+    let result: ReturnType<typeof buildBranchFileRows> = { rows: [], notGitignoredDestRels: [] };
     const core = getCore(await resolveTarget());
     if (core) {
       try {
         const { entries } = await core.list(source, branch);
-        rows = buildBranchFileRows(entries as ListEntry[]);
+        result = buildBranchFileRows(entries as ListEntry[]);
       } catch (err: any) {
         logLine(`! ${err.message}`);
       }
     }
 
-    const items = rows.map((row) => {
+    const items: vscode.TreeItem[] = result.rows.map((row) => {
       const item = new LoadoutTreeItem(row.srcRel, vscode.TreeItemCollapsibleState.None);
       item.description = row.destRel;
       item.iconPath = new vscode.ThemeIcon('file');
@@ -49,6 +52,24 @@ export class BranchesProvider implements vscode.TreeDataProvider<vscode.TreeItem
       if (row.tooltip) item.tooltip = row.tooltip;
       return item;
     });
+
+    const { notGitignoredDestRels } = result;
+    if (notGitignoredDestRels.length) {
+      const n = notGitignoredDestRels.length;
+      const warning = new vscode.TreeItem(`${n} file${n === 1 ? '' : 's'} not gitignored`, vscode.TreeItemCollapsibleState.None);
+      warning.iconPath = new vscode.ThemeIcon('warning');
+      warning.tooltip =
+        "These files' destinations don't match any glob in the target repo's root " +
+        '.gitignore, so they can\'t be selected yet — Loadout only links files whose ' +
+        'destination is already gitignored. Click to add the missing patterns.';
+      warning.command = {
+        command: 'loadout.fixBranchGitignore',
+        title: 'Add to .gitignore',
+        arguments: [source, branch, notGitignoredDestRels],
+      };
+      items.push(warning);
+    }
+
     this.branchFilesCache.set(cacheKey, items);
     return items;
   }

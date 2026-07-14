@@ -20,9 +20,9 @@ layout:
 ```
 loadout/
 ├── repo/
-│   ├── <AGENTS>
+│   ├──.claude
 │   │   └── AGENTS.md          # remapped to ./CLAUDE.md
-│   └── backend/<AGENTS>/skills/my-skill/SKILL.md
+│   └── backend/.claude/skills/my-skill/SKILL.md
 └── ...
 ```
 

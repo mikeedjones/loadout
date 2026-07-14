@@ -15,6 +15,7 @@ import { cmdDeselectAll } from './commands/deselectAll';
 import { cmdDeselectAllInBranch } from './commands/deselectAllInBranch';
 import { cmdFetchUpdates } from './commands/fetchUpdates';
 import { cmdFilterBranches } from './commands/filterBranches';
+import { cmdFixBranchGitignore } from './commands/fixBranchGitignore';
 import { cmdInitialize } from './commands/initialize';
 import { cmdLink } from './commands/link';
 import { cmdLinkDryRun } from './commands/linkDryRun';
@@ -70,6 +71,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('loadout.initialize', cmdInitialize),
     vscode.commands.registerCommand('loadout.setDestOverride', cmdSetDestOverride),
     vscode.commands.registerCommand('loadout.fetchUpdates', cmdFetchUpdates),
+    vscode.commands.registerCommand('loadout.fixBranchGitignore', cmdFixBranchGitignore),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('loadout')) reloadAll();
     }),

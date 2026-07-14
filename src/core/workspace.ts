@@ -386,7 +386,7 @@ export class LoadoutCore {
       const pair = selected.get(srcRel);
       const destRel = this.destRelFor(src, pair ?? { srcRel });
       if (!(await ignoredByRootGitignore(this.repoRoot, destRel))) {
-        entries.push({ state: 'SKIP', srcRel, reason: 'no matching glob in root .gitignore' });
+        entries.push({ state: 'SKIP', srcRel, destRel, reason: 'no matching glob in root .gitignore' });
         continue;
       }
       entries.push(pair ? { state: 'ON', srcRel, destRel, destOverride: pair.destOverride } : { state: 'OFF', srcRel, destRel });
