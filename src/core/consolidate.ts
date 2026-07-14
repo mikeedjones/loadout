@@ -16,6 +16,7 @@ import * as git from './gitPlumbing';
 export interface ConsolidateOptions {
   dryRun?: boolean;
   force?: boolean;
+  sourcePath?: string; // default 'repo' — matches the source's configured sourcePath
 }
 
 // Only branch/srcRel matter here — source/destRel/destOverride are
@@ -30,12 +31,13 @@ export async function consolidateLinked(
   opts: ConsolidateOptions = {}
 ): Promise<{ events: WorkspaceEvent[] }> {
   const events: WorkspaceEvent[] = [];
+  const sourcePath = opts.sourcePath ?? 'repo';
 
   const entries: { mode: string; sha: string; path: string }[] = [];
   const included: ConsolidateEntry[] = [];
   for (const e of linkedEntries) {
     const ref = await git.resolveBranchRef(workspaceDir, e.branch);
-    const srcPath = `repo/${e.srcRel}`;
+    const srcPath = sourcePath ? `${sourcePath}/${e.srcRel}` : e.srcRel;
     const entry = await git.lsTreeEntry(workspaceDir, ref, srcPath);
     if (!entry) {
       events.push({ type: 'WARN', text: `${e.branch}:${e.srcRel} not found` });

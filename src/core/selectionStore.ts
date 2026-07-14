@@ -3,8 +3,8 @@
 // ".loadout.selection" file, sorted and deduped. srcRel is relative to a
 // branch's repo/ dir and still has the literal "<AGENTS>"/"AGENTS.md"
 // placeholders — renaming is a dest-side concern (see linkPaths.ts), so the
-// selection doesn't depend on the agentsDir/agentsMdFile options used at
-// link time. destOverride, when present, is a full destRel (relative to the
+// selection doesn't depend on the rename mapping used at link time.
+// destOverride, when present, is a full destRel (relative to the
 // target repo root) that replaces whatever this pair would otherwise
 // resolve to — see LoadoutCore.destRelFor.
 

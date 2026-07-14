@@ -15,13 +15,21 @@ function readCfgRepos(): RawRepoConfig[] {
   return parseCfgRepos(getConfig().get<any[]>('repos') || []);
 }
 
+// Set once by activate() — where url-backed `loadout.repos` sources get
+// cloned. Lives here (not state.ts) so this module, which already needs it
+// to resolve sources, doesn't have to import state.ts (which itself imports
+// getCore/resolveTarget from here) and create a cycle.
+let cloneCacheDir: string;
+
+export function initCloneCacheDir(dir: string): void {
+  cloneCacheDir = dir;
+}
+
 export async function resolveTarget(): Promise<Target> {
-  const cfg = getConfig();
   return resolveTargetCore({
-    cfgRepo: (cfg.get<string>('repoRoot') || '').trim(),
-    cfgWorkspace: (cfg.get<string>('workspaceRoot') || '').trim(),
     cfgRepos: readCfgRepos(),
     folders: (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath),
+    cloneCacheDir,
   });
 }
 

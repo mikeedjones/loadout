@@ -1,9 +1,26 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { GitFixture } from '../../test/gitFixture';
 import { ensureWorktree, branchFiles, pruneWorktrees, worktreePathFor } from './worktrees';
 import { WorktreeAddError } from './types';
+
+// Mirrors GitFixture.addBranchTo, but lets content live under a custom
+// top-level directory instead of the hardcoded `repo/` — for exercising a
+// non-default sourcePath.
+function addBranchUnder(workspaceDir: string, dir: string, name: string, files: Record<string, string>): void {
+  const git = (args: string[]) => execFileSync('git', ['-C', workspaceDir, ...args], { encoding: 'utf8' });
+  git(['checkout', '-q', '-b', name]);
+  for (const [rel, content] of Object.entries(files)) {
+    const full = path.join(workspaceDir, dir, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content);
+  }
+  git(['add', '.']);
+  git(['-c', 'user.email=test@example.com', '-c', 'user.name=Test', 'commit', '-q', '-m', name]);
+  git(['checkout', '-q', 'primary']);
+}
 
 describe('branchFiles', () => {
   let fx: GitFixture;
@@ -23,6 +40,27 @@ describe('branchFiles', () => {
 
   it('returns [] for a branch that does not exist', async () => {
     assert.deepEqual(await branchFiles(fx.workspaceDir, 'nope'), []);
+  });
+
+  it('reads from a custom sourcePath instead of repo/ when given one', async () => {
+    addBranchUnder(fx.workspaceDir, 'skills', 'branchA', { 'AGENTS.md': '# a\n' });
+    assert.deepEqual(await branchFiles(fx.workspaceDir, 'branchA', 'skills'), ['AGENTS.md']);
+    // The default sourcePath ('repo') finds nothing on this branch, since
+    // its content lives under skills/ instead.
+    assert.deepEqual(await branchFiles(fx.workspaceDir, 'branchA'), []);
+  });
+
+  it('reads from the branch root when sourcePath is "" (the loadout.repos default)', async () => {
+    addBranchUnder(fx.workspaceDir, '.', 'branchA', {
+      'AGENTS.md': '# a\n',
+      'skills/pdf/SKILL.md': '# pdf\n',
+    });
+    // The branch inherits primary's README.md too — sourcePath: '' means
+    // the whole branch root, not just the newly added files.
+    assert.deepEqual(
+      (await branchFiles(fx.workspaceDir, 'branchA', '')).sort(),
+      ['AGENTS.md', 'README.md', 'skills/pdf/SKILL.md']
+    );
   });
 });
 

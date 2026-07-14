@@ -145,6 +145,11 @@
         "command": "loadout.setDestOverride",
         "title": "Loadout: Set destination…",
         "icon": "$(edit)"
+      },
+      {
+        "command": "loadout.fetchUpdates",
+        "title": "Loadout: Fetch updates…",
+        "icon": "$(cloud-download)"
       }
     ],
     "menus": {
@@ -196,44 +201,37 @@
     "configuration": {
       "title": "Loadout",
       "properties": {
-        "loadout.workspaceRoot": {
-          "type": "string",
-          "default": "",
-          "description": "Absolute path to the loadout tooling repo (a checkout containing a repo/ dir on each of its branches). Leave empty to auto-detect from the open workspace folders. Ignored when loadout.repos is non-empty."
-        },
-        "loadout.repoRoot": {
-          "type": "string",
-          "default": "",
-          "description": "Absolute path to the target project repo, where linked files land. Leave empty to use the first workspace folder."
-        },
         "loadout.repos": {
           "type": "array",
           "default": [],
-          "description": "Configure multiple skills repositories at once, each with its own tooling-repo checkout and destination subpath under the target repo. Leave empty to use loadout.workspaceRoot / auto-detection for a single repo.",
+          "description": "Configure one or more skills repositories, each with its own tooling-repo checkout and destination subpath under the target repo. Leave empty to auto-detect a single repo from the open workspace folders.",
           "items": {
             "type": "object",
-            "required": ["name", "workspaceRoot"],
+            "required": ["name", "repo"],
             "properties": {
               "name": {
                 "type": "string",
                 "description": "Unique label for this repo, shown in the sidebar."
               },
-              "workspaceRoot": {
+              "repo": {
                 "type": "string",
-                "description": "Absolute path to this skills repo's tooling checkout (a checkout containing a repo/ dir on each of its branches). A relative path is resolved against the first workspace folder."
+                "description": "Either an absolute/relative path to an existing tooling-repo checkout (a relative path is resolved against the first workspace folder), or a git URL (https://, ssh://, git@host:path, ...) to clone once into a per-extension cache directory — use \"Loadout: Fetch updates…\" to pull in changes afterward."
+              },
+              "sourcePath": {
+                "type": "string",
+                "default": "",
+                "description": "Subdirectory within this repo (on each branch) where loadout looks for content, mirroring your project's layout. Defaults to the branch root."
+              },
+              "rename": {
+                "type": "object",
+                "default": {},
+                "additionalProperties": { "type": "string" },
+                "description": "Maps placeholders/filenames to their destination names. A `<...>`-bracketed key (e.g. \"<AGENTS>\") renames that directory everywhere it appears in a path; any other key renames a trailing filename it exactly matches (e.g. \"AGENTS.md\" -> \"CLAUDE.md\"). Set to {} for a repo that doesn't use this convention (e.g. an existing skills repo) — its paths link unchanged. Add your own extra pairs for other placeholders."
               },
               "destPrefix": {
                 "type": "string",
                 "default": "",
                 "description": "Subpath under the target repo where this repo's files land, e.g. packages/backend."
-              },
-              "agentsDir": {
-                "type": "string",
-                "description": "Overrides the default .claude destination dir name for this repo only."
-              },
-              "agentsMdFile": {
-                "type": "string",
-                "description": "Overrides the default CLAUDE.md destination filename for this repo only."
               },
               "pathOverrides": {
                 "type": "array",

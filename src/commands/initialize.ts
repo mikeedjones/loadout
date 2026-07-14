@@ -45,7 +45,7 @@ export async function cmdInitialize(): Promise<void> {
         if (name) {
           await getConfig().update(
             'repos',
-            [...existingRepos, { name, workspaceRoot: workspaceDir, destPrefix: '' }],
+            [...existingRepos, { name, repo: workspaceDir, destPrefix: '' }],
             vscode.ConfigurationTarget.Workspace
           );
         }

@@ -46,9 +46,10 @@ export interface PathOverride {
 export interface RepoSource {
   name: string;
   workspaceDir: string;
+  remoteUrl?: string; // set when `repo` was a git URL, cloned into workspaceDir
+  sourcePath?: string; // subdir within each branch holding content; default 'repo' for zero-config sources, '' for loadout.repos entries
+  rename?: Record<string, string>; // placeholder/filename -> replacement; default {'<AGENTS>': '.claude', 'AGENTS.md': 'CLAUDE.md'}; {} disables
   destPrefix?: string; // default ''
-  agentsDir?: string; // default '.claude'
-  agentsMdFile?: string; // default 'CLAUDE.md'
   pathOverrides?: PathOverride[];
 }
 

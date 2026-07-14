@@ -8,6 +8,7 @@ export async function cmdActionsMenu(): Promise<void> {
     { label: '$(close-all) Deselect all', cmd: 'loadout.deselectAll' },
     { label: '$(git-branch) Consolidate selection into branch…', cmd: 'loadout.consolidate' },
     { label: '$(refresh) Refresh', cmd: 'loadout.refresh' },
+    { label: '$(cloud-download) Fetch updates…', cmd: 'loadout.fetchUpdates' },
     { label: '$(output) Show output', cmd: 'loadout.showOutput' },
   ];
   const pick = await vscode.window.showQuickPick(items, { placeHolder: 'Loadout actions' });
