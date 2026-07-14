@@ -90,6 +90,21 @@ describe('ensureWorktree', () => {
   it('throws WorktreeAddError with captured stderr for an unknown branch', async () => {
     await assert.rejects(() => ensureWorktree(fx.workspaceDir, 'does-not-exist'), WorktreeAddError);
   });
+
+  // Regression: plain `git worktree add <path> <branch>` refuses to check
+  // out a branch that's already checked out elsewhere — including the
+  // tooling repo's own primary checkout. This bites any repo (e.g. a
+  // freshly cloned `loadout.repos` git-URL source) whose default branch is
+  // itself a content branch you try to select files from, since a fresh
+  // clone leaves that branch checked out at the workspace root.
+  it('creates a worktree for a branch that is already checked out at workspaceDir itself', async () => {
+    fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
+    execFileSync('git', ['-C', fx.workspaceDir, 'checkout', '-q', 'branchA']);
+
+    const res = await ensureWorktree(fx.workspaceDir, 'branchA');
+    assert.equal(res.event?.type, 'WORKTREE');
+    assert.ok(fs.existsSync(path.join(res.path, 'repo', 'AGENTS.md')));
+  });
 });
 
 describe('pruneWorktrees', () => {
