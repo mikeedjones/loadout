@@ -1,0 +1,129 @@
+// Shared mutable state for the extension's two tree views and status bar —
+// set once by activate() via initState(), then read by the tree providers
+// and written by command handlers via reloadAll()/setBranchFilter(). No
+// business logic here: see ./treeViewModel.ts and ./reportPlan.ts for the
+// testable decision logic the views/commands build on.
+
+import * as vscode from 'vscode';
+import { StatusResult } from './core/types';
+import { getCore, resolveTarget } from './target';
+
+export type ProviderStatus = StatusResult & { error?: string };
+
+export const EMPTY_STATUS: StatusResult = { repoRoot: '', selection: [], linkedFiles: [], clashes: [] };
+
+export interface AppState {
+  status: ProviderStatus;
+  sourceNames: string[];
+  branchesBySource: Map<string, string[]>;
+}
+
+export const state: AppState = {
+  status: { ...EMPTY_STATUS },
+  sourceNames: [],
+  branchesBySource: new Map(),
+};
+
+// vscode.TreeItem has no room for our own metadata, so we hang it off a thin
+// subclass instead of stapling an ad hoc property onto a plain TreeItem.
+export class LoadoutTreeItem extends vscode.TreeItem {
+  loadout?: { source: string; branch: string; srcRel: string };
+}
+
+// Shown in place of a panel's normal content when the tooling repo/target
+// repo couldn't be resolved — surfaces the error directly in the sidebar
+// (both remaining panels would otherwise just look blank) with one click
+// through to the full message in the output channel.
+export function errorTreeItem(message: string): vscode.TreeItem {
+  const item = new vscode.TreeItem(message, vscode.TreeItemCollapsibleState.None);
+  item.iconPath = new vscode.ThemeIcon('warning');
+  item.command = { command: 'loadout.showOutput', title: 'Show output' };
+  return item;
+}
+
+export interface RefreshableProvider extends vscode.TreeDataProvider<vscode.TreeItem> {
+  refresh(): void;
+}
+
+export let output: vscode.OutputChannel;
+export let statusBarItem: vscode.StatusBarItem;
+export let selectionProvider: RefreshableProvider;
+export let branchesProvider: RefreshableProvider;
+export let branchesTreeView: vscode.TreeView<vscode.TreeItem>;
+export let branchFilter = '';
+
+// Wires up the singletons activate() creates so the rest of the extension
+// (tree providers, command handlers) can read/refresh them without every
+// file threading them through as parameters.
+export function initState(refs: {
+  output: vscode.OutputChannel;
+  statusBarItem: vscode.StatusBarItem;
+  selectionProvider: RefreshableProvider;
+  branchesProvider: RefreshableProvider;
+  branchesTreeView: vscode.TreeView<vscode.TreeItem>;
+}): void {
+  output = refs.output;
+  statusBarItem = refs.statusBarItem;
+  selectionProvider = refs.selectionProvider;
+  branchesProvider = refs.branchesProvider;
+  branchesTreeView = refs.branchesTreeView;
+}
+
+export function logLine(line: unknown): void {
+  if (line === undefined || line === null) return;
+  output.appendLine(String(line).replace(/\n$/, ''));
+}
+
+// Substring filter over the "Browse branches" root list, since that can get
+// long. Not persisted; resets each session.
+export function setBranchFilter(value: string): void {
+  branchFilter = value.trim();
+  vscode.commands.executeCommand('setContext', 'loadout.branchFilterActive', !!branchFilter);
+  if (branchesTreeView) {
+    branchesTreeView.message = branchFilter ? `Filtering: "${branchFilter}"` : undefined;
+  }
+  branchesProvider.refresh();
+}
+
+function updateStatusBar(status: ProviderStatus): void {
+  if (!statusBarItem) return;
+  if (status.error) {
+    statusBarItem.text = `$(warning) loadout`;
+    statusBarItem.tooltip = status.error;
+  } else {
+    statusBarItem.text = `$(link) loadout`;
+    statusBarItem.tooltip = 'loadout — click for actions';
+  }
+  statusBarItem.show();
+}
+
+export async function reloadAll(): Promise<void> {
+  const t = await resolveTarget();
+  const core = getCore(t);
+  if (!core) {
+    state.status = {
+      ...EMPTY_STATUS,
+      error:
+        t.error ||
+        'Open the loadout tooling repo (a git repo with a repo/ dir on some branch), or set loadout.workspaceRoot / loadout.repos.',
+    };
+    state.sourceNames = [];
+    state.branchesBySource = new Map();
+  } else {
+    try {
+      state.status = await core.status();
+      state.sourceNames = core.sources.map((s) => s.name);
+      const entries = await Promise.all(
+        state.sourceNames.map(async (name) => [name, await core.listBranches(name)] as const)
+      );
+      state.branchesBySource = new Map(entries);
+    } catch (err: any) {
+      state.status = { ...EMPTY_STATUS, error: err.message };
+      state.sourceNames = [];
+      state.branchesBySource = new Map();
+    }
+  }
+  updateStatusBar(state.status);
+  selectionProvider.refresh();
+  branchesProvider.refresh();
+}
