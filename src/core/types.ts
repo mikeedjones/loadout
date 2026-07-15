@@ -66,7 +66,7 @@ export interface RepoSource {
   workspaceDir: string;
   remoteUrl?: string; // set when `repo` was a git URL, cloned into workspaceDir
   sourcePath?: string; // subdir within each branch holding content; default 'repo' for zero-config sources, '' for loadout.repos entries
-  pathRules?: PathRule[]; // srcRel -> destRel transform; default [{'<AGENTS>' -> '.claude'}, {trailing 'AGENTS.md' -> 'CLAUDE.md'}]; [] mirrors paths unchanged
+  pathRules?: PathRule[]; // srcRel -> destRel transform; unset (or []) mirrors paths unchanged
   branchFilter?: BranchFilter; // narrows which of this source's branches are ever listed
 }
 

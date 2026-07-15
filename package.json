@@ -233,7 +233,7 @@
               },
               "pathRules": {
                 "type": "array",
-                "description": "Ordered list of regex match/replace rules mapping each source path (srcRel) to its destination. Rules run in array order, each on the previous rule's output. Defaults to [{ \"match\": \"<AGENTS>\", \"replace\": \".claude\" }, { \"match\": \"AGENTS\\\\.md$\", \"replace\": \"CLAUDE.md\" }]; set to [] for a repo that doesn't use this convention (e.g. an existing skills repo) so its paths link unchanged. A source-wide prefix is just a rule matching \"^\", e.g. { \"match\": \"^\", \"replace\": \"backend/\" }; a later rule can override an earlier one's output (including a prefix) via a capture group, e.g. { \"match\": \"^backend/skills/special(/.*)?$\", \"replace\": \"custom-dest$1\" }.",
+                "description": "Ordered list of regex match/replace rules mapping each source path (srcRel) to its destination. Rules run in array order, each on the previous rule's output. Unset (or []) links paths unchanged. A source-wide prefix is just a rule matching \"^\", e.g. { \"match\": \"^\", \"replace\": \"backend/\" }; a later rule can override an earlier one's output (including a prefix) via a capture group, e.g. { \"match\": \"^backend/skills/special(/.*)?$\", \"replace\": \"custom-dest$1\" }. To get the common <AGENTS> dir / AGENTS.md file convention, add it explicitly: [{ \"match\": \"<AGENTS>\", \"replace\": \".claude\" }, { \"match\": \"AGENTS\\\\.md$\", \"replace\": \"CLAUDE.md\" }].",
                 "items": {
                   "type": "object",
                   "required": ["match", "replace"],

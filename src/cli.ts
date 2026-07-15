@@ -195,13 +195,13 @@ export async function main(argv: string[]): Promise<number> {
   // just wraps that one checkout as the sole source LoadoutCore needs.
   const SOURCE = 'default';
 
-  const pathRules =
-    args.agentsDir !== undefined || args.agentsMdFile !== undefined
-      ? [
-          { match: '<AGENTS>', replace: args.agentsDir ?? '.claude' },
-          { match: 'AGENTS\\.md$', replace: args.agentsMdFile ?? 'CLAUDE.md' },
-        ]
-      : undefined;
+  // The CLI's own <AGENTS>/AGENTS.md convention, independent of
+  // LoadoutCore's pathRules (which has no built-in default): -a/-c let you
+  // rename either side, but the convention itself always applies here.
+  const pathRules = [
+    { match: '<AGENTS>', replace: args.agentsDir ?? '.claude' },
+    { match: 'AGENTS\\.md$', replace: args.agentsMdFile ?? 'CLAUDE.md' },
+  ];
 
   let core: LoadoutCore;
   try {

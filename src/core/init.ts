@@ -45,13 +45,13 @@ export async function initTooling(opts: InitToolingOptions): Promise<{ events: W
 
   const repoDir = path.join(workspaceDir, 'repo');
   if (!fs.existsSync(repoDir)) {
-    const agentsFile = path.join(repoDir, '<AGENTS>', 'AGENTS.md');
+    const claudeFile = path.join(repoDir, '.claude', 'CLAUDE.md');
     if (dryRun) {
-      events.push({ type: 'DRY', text: `create ${agentsFile}` });
+      events.push({ type: 'DRY', text: `create ${claudeFile}` });
     } else {
-      fs.mkdirSync(path.dirname(agentsFile), { recursive: true });
-      fs.writeFileSync(agentsFile, '# AGENTS.md\n');
-      events.push({ type: 'INFO', text: `created ${path.relative(workspaceDir, agentsFile)}` });
+      fs.mkdirSync(path.dirname(claudeFile), { recursive: true });
+      fs.writeFileSync(claudeFile, '# CLAUDE.md\n');
+      events.push({ type: 'INFO', text: `created ${path.relative(workspaceDir, claudeFile)}` });
     }
   }
 

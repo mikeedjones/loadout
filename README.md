@@ -3,7 +3,7 @@
 Working in large monorepos or across multiple repos can mean a developer has
 a lot of LLM skills, prompts, and other configuration files that are specific to their
 own workflow. Not wanting to commit these files to the main repo so as not to impose
-them on other developers, they often end up scattered across branches or repos, 
+them on other developers, they often end up scattered across branches or repos,
 or even just in a local folder somewhere.
 
 Loadout is a VS Code extension that makes it easy to manage and share these
@@ -29,17 +29,16 @@ layout:
 
 ```
 loadout/
-├──.claude
-│   └── AGENTS.md          # remapped to ./CLAUDE.md
+├── .claude
+│   └── CLAUDE.md
 └── backend/.claude/skills/my-skill/SKILL.md
 ```
 
 No tooling repo yet? Run **Loadout: Initialize…** (or `loadout init`) to
 scaffold one.
 
-Loadout auto-detects the tooling repo and project root by structure (a git
-repo with a root `repo/` dir on some branch). Use **Browse branches** in the
-sidebar to tick files on/off — that's the only way to change the selection;
+Loadout auto-detects the tooling repo and project root by structure.
+Use **Browse branches** in the sidebar to tick files on/off — that's the only way to change the selection;
 files from any number of branches can be active at once. Each is read from an
 on-demand git worktree (`.loadout/worktrees/`).
 
@@ -80,9 +79,6 @@ repos into the same project at once, each under its own destination subpath.
   }
 ]
 ```
-(`pathRules` fully replaces the default rename rules rather than adding to
-them — see below — so a source that sets its own `pathRules` needs to
-re-list the `<AGENTS>`/`AGENTS.md` defaults if it still wants them.)
 
 A URL-based `repo` is cloned once into a cache directory managed by the
 extension; it's never fetched automatically afterward — run **Loadout: Fetch
@@ -103,23 +99,25 @@ keeps a `repo/` convention like the zero-config case in **Usage** above):
 ```
 
 Every source path's destination — renaming, prefixing, and per-skill
-overrides — is controlled by one setting, `pathRules`: an ordered list of
+overrides — is controlled by `pathRules`: an ordered list of
 regex `{ "match": "...", "replace": "..." }` rules, applied in sequence to
-the source path (each rule sees the previous rule's output). Defaults to
-```jsonc
-[
-  { "match": "<AGENTS>", "replace": ".claude" },
-  { "match": "AGENTS\\.md$", "replace": "CLAUDE.md" }
-]
-```
-— the `<AGENTS>` dir / `AGENTS.md` file convention from **Usage** above.
+the source path (each rule sees the previous rule's output). Leaving it unset
+(or `[]`) links every path unchanged — there's no built-in default rule set.
 `match` is a plain JS regex (no delimiters, always applied globally);
-`replace` may reference capture groups (`$1`, `$2`, ...). Set `pathRules: []`
-for a repo that doesn't use this convention — e.g. an existing skills
-repo — so its paths link unchanged:
+`replace` may reference capture groups (`$1`, `$2`, ...).
+
+If you want the `<AGENTS>` dir / `AGENTS.md` file convention (renaming to
+`.claude` / `CLAUDE.md`), add it explicitly:
 
 ```jsonc
-{ "name": "anthropic", "repo": "https://github.com/anthropics/skills.git", "pathRules": [] }
+{
+  "name": "backend-skills",
+  "repo": "/abs/path/to/backend-loadout",
+  "pathRules": [
+    { "match": "<AGENTS>", "replace": ".claude" },
+    { "match": "AGENTS\\.md$", "replace": "CLAUDE.md" }
+  ]
+}
 ```
 
 There's no separate "prefix" setting — landing every file from a source
@@ -136,13 +134,11 @@ produced:
 ]
 ```
 
-Setting your own `pathRules` fully replaces the default rules rather than
-adding to them — re-list the `<AGENTS>`/`AGENTS.md` defaults above if you
-still want them alongside your own. For a one-off change to a single
-already-selected file, use **Set destination…** from its context menu in the
-sidebar instead of editing settings — it lets you type (or clear) a full
-destination path for just that file, which is also how you resolve a clash
-by moving one side out of the way.
+For a one-off change to a single already-selected file, use **Set
+destination…** from its context menu in the sidebar instead of editing
+settings — it lets you type (or clear) a full destination path for just that
+file, which is also how you resolve a clash by moving one side out of the
+way.
 
 **Note:** editing a source's `pathRules` shifts the destination of every
 file it affects. Any `.gitignore` lines already added for those files (via
@@ -166,8 +162,8 @@ shown, reset each time the window reloads):
   "repo": "/abs/path/to/backend-loadout",
   "branchFilter": {
     "include": ["^(main|release/.*)$"],
-    "exclude": ["-wip$"]
-  }
+    "exclude": ["-wip$"],
+  },
 }
 ```
 
@@ -179,8 +175,8 @@ that step — the default is no filtering.
 
 ## Settings
 
-| Setting | Meaning |
-| --- | --- |
+| Setting         | Meaning                                                                                                                                                                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `loadout.repos` | Configure one or more skills repos — see above. Each entry: `name`, `repo`, `sourcePath`, `pathRules`, `branchFilter`. Leave empty to auto-detect a single repo, and the target project repo, from the open workspace folders. |
 
 ## CLI
