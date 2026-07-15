@@ -146,11 +146,34 @@ under their new destination until you re-run the gitignore fix.
 Leaving `loadout.repos` empty falls back to auto-detecting a single tooling
 repo from the open workspace folders (see **Usage** above).
 
+A repo that's accumulated a lot of branches you never want to see here (CI
+branches, dependabot, stale feature branches) can set its own persisted
+`branchFilter`, independent of the interactive **Filter branches** command
+(which is a global, session-only substring filter over whatever's currently
+shown, reset each time the window reloads):
+
+```jsonc
+{
+  "name": "backend-skills",
+  "repo": "/abs/path/to/backend-loadout",
+  "branchFilter": {
+    "include": ["^(main|release/.*)$"],
+    "exclude": ["-wip$"]
+  }
+}
+```
+
+`include`/`exclude` are lists of plain JS regexes (no delimiters, always
+applied globally). When `include` is set, only branches matching at least
+one of its patterns are kept; `exclude` is then applied on top of that,
+dropping any branch matching one of its patterns. Omit either list (or the
+whole `branchFilter`) to skip that step — the default is no filtering.
+
 ## Settings
 
 | Setting | Meaning |
 | --- | --- |
-| `loadout.repos` | Configure one or more skills repos — see above. Each entry: `name`, `repo`, `sourcePath`, `pathRules`. Leave empty to auto-detect a single repo, and the target project repo, from the open workspace folders. |
+| `loadout.repos` | Configure one or more skills repos — see above. Each entry: `name`, `repo`, `sourcePath`, `pathRules`, `branchFilter`. Leave empty to auto-detect a single repo, and the target project repo, from the open workspace folders. |
 
 ## CLI
 

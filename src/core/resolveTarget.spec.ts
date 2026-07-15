@@ -91,6 +91,7 @@ describe('resolveTarget', () => {
         workspaceDir: fx.workspaceDir,
         sourcePath: '',
         pathRules: [{ match: '^', replace: 'packages/backend/' }],
+        branchFilter: undefined,
       });
       assert.equal(target.sources[1].workspaceDir, path.resolve(fx.root, 'relative-tooling-dir'));
     });
@@ -111,6 +112,33 @@ describe('resolveTarget', () => {
       });
       assert.deepEqual(target.sources, []);
       assert.match(target.error || '', /"repo".*invalid pathRules match/);
+    });
+
+    it('passes branchFilter through unchanged', async () => {
+      const branchFilter = { include: ['^release/'], exclude: ['-wip$'] };
+      const target = await resolveTarget({
+        cfgRepos: [{ name: 'repo', repo: fx.workspaceDir, branchFilter }],
+        folders: [fx.root],
+      });
+      assert.deepEqual(target.sources[0].branchFilter, branchFilter);
+    });
+
+    it('reports an error and no sources when a branchFilter include pattern is not a valid regex', async () => {
+      const target = await resolveTarget({
+        cfgRepos: [{ name: 'repo', repo: fx.workspaceDir, branchFilter: { include: ['(unclosed'] } }],
+        folders: [fx.root],
+      });
+      assert.deepEqual(target.sources, []);
+      assert.match(target.error || '', /"repo".*invalid branchFilter include pattern/);
+    });
+
+    it('reports an error and no sources when a branchFilter exclude pattern is not a valid regex', async () => {
+      const target = await resolveTarget({
+        cfgRepos: [{ name: 'repo', repo: fx.workspaceDir, branchFilter: { exclude: ['(unclosed'] } }],
+        folders: [fx.root],
+      });
+      assert.deepEqual(target.sources, []);
+      assert.match(target.error || '', /"repo".*invalid branchFilter exclude pattern/);
     });
 
     it('passes a custom sourcePath through', async () => {
@@ -185,6 +213,7 @@ describe('resolveTarget', () => {
           remoteUrl: url,
           sourcePath: '',
           pathRules: undefined,
+          branchFilter: undefined,
         },
       ]);
     });
@@ -256,19 +285,26 @@ describe('parseCfgRepos', () => {
       'not-an-object',
     ]);
     assert.deepEqual(parsed, [
-      { name: 'ok', repo: '/a', sourcePath: undefined, pathRules: undefined },
+      { name: 'ok', repo: '/a', sourcePath: undefined, pathRules: undefined, branchFilter: undefined },
     ]);
   });
 
   it('passes optional string fields through when present', () => {
     const parsed = parseCfgRepos([
-      { name: 'repo', repo: '/a', sourcePath: 'skills', pathRules: [{ match: '<AGENTS>', replace: '.agents' }] },
+      {
+        name: 'repo',
+        repo: '/a',
+        sourcePath: 'skills',
+        pathRules: [{ match: '<AGENTS>', replace: '.agents' }],
+        branchFilter: { include: ['^release/'], exclude: ['-wip$'] },
+      },
     ]);
     assert.deepEqual(parsed[0], {
       name: 'repo',
       repo: '/a',
       sourcePath: 'skills',
       pathRules: [{ match: '<AGENTS>', replace: '.agents' }],
+      branchFilter: { include: ['^release/'], exclude: ['-wip$'] },
     });
   });
 

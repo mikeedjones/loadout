@@ -10,7 +10,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { looksLikeToolingRepo } from './detect';
-import { PathRule, RepoSource } from './types';
+import { BranchFilter, PathRule, RepoSource } from './types';
 
 // The raw shape of one `loadout.repos` settings entry.
 export interface RawRepoConfig {
@@ -18,6 +18,7 @@ export interface RawRepoConfig {
   repo: string; // a local path (absolute, or relative to folders[0]) or a git URL to clone
   sourcePath?: string;
   pathRules?: PathRule[];
+  branchFilter?: BranchFilter;
 }
 
 // True if `v` is an array of plain { match: string; replace: string }
@@ -27,6 +28,19 @@ function isPathRuleArray(v: unknown): v is PathRule[] {
   return (
     Array.isArray(v) &&
     v.every((r) => !!r && typeof r === 'object' && typeof (r as any).match === 'string' && typeof (r as any).replace === 'string')
+  );
+}
+
+// True if `v` is a plain { include?: string[]; exclude?: string[] } object —
+// the shape `branchFilter` must have to be usable by
+// branchNames.ts#applyBranchFilter.
+function isBranchFilter(v: unknown): v is BranchFilter {
+  const isStringArrayOrUndefined = (x: unknown): boolean => x === undefined || (Array.isArray(x) && x.every((s) => typeof s === 'string'));
+  return (
+    !!v &&
+    typeof v === 'object' &&
+    isStringArrayOrUndefined((v as any).include) &&
+    isStringArrayOrUndefined((v as any).exclude)
   );
 }
 
@@ -44,6 +58,7 @@ export function parseCfgRepos(raw: unknown[]): RawRepoConfig[] {
       repo: r.repo as string,
       sourcePath: typeof r.sourcePath === 'string' ? r.sourcePath : undefined,
       pathRules: isPathRuleArray(r.pathRules) ? (r.pathRules as PathRule[]) : undefined,
+      branchFilter: isBranchFilter(r.branchFilter) ? (r.branchFilter as BranchFilter) : undefined,
     }));
 }
 
@@ -160,6 +175,23 @@ export async function resolveTarget(input: ResolveTargetInput): Promise<Target> 
         }
       }
 
+      for (const [key, patterns] of [
+        ['include', r.branchFilter?.include],
+        ['exclude', r.branchFilter?.exclude],
+      ] as const) {
+        for (const pattern of patterns ?? []) {
+          try {
+            new RegExp(pattern);
+          } catch (err: any) {
+            return {
+              repoRoot,
+              sources: [],
+              error: `loadout.repos entry "${r.name}": invalid branchFilter ${key} pattern "${pattern}": ${err.message}`,
+            };
+          }
+        }
+      }
+
       let sourceWorkspaceDir: string;
       let remoteUrl: string | undefined;
       if (looksLikeRemoteUrl(repo)) {
@@ -186,6 +218,7 @@ export async function resolveTarget(input: ResolveTargetInput): Promise<Target> 
         // their content under a `repo/` subdir.
         sourcePath: r.sourcePath ?? '',
         pathRules: r.pathRules,
+        branchFilter: r.branchFilter,
       });
     }
     return { repoRoot, sources };
