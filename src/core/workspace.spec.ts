@@ -624,3 +624,33 @@ describe('LoadoutCore', function () {
     });
   });
 });
+
+describe('LoadoutCore#listBranches branchFilter', function () {
+  this.timeout(20000);
+
+  let fx: GitFixture;
+  beforeEach(() => { fx = new GitFixture(); });
+  afterEach(() => fx.cleanup());
+
+  function coreWithFilter(branchFilter: RepoSource['branchFilter']): LoadoutCore {
+    return new LoadoutCore({
+      repoRoot: fx.repoDir,
+      sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, branchFilter }],
+    });
+  }
+
+  it('narrows the branch list to a source\'s configured branchFilter', async () => {
+    fx.addBranch('release/1.0', { 'AGENTS.md': '# a\n' });
+    fx.addBranch('release/2.0', { 'AGENTS.md': '# a\n' });
+    fx.addBranch('dependabot/npm/foo', { 'AGENTS.md': '# a\n' });
+
+    const branches = await coreWithFilter({ include: ['^(primary|release/.*)$'], exclude: ['1\\.0$'] }).listBranches(SOURCE);
+    assert.deepEqual(branches, ['primary', 'release/2.0']);
+  });
+
+  it('lists every branch when no branchFilter is configured', async () => {
+    fx.addBranch('release/1.0', { 'AGENTS.md': '# a\n' });
+    const branches = await coreWithFilter(undefined).listBranches(SOURCE);
+    assert.deepEqual(branches, ['primary', 'release/1.0']);
+  });
+});

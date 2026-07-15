@@ -23,7 +23,7 @@ import { consolidateLinked } from './consolidate';
 import { applyPathRules } from './linkPaths';
 import { createSymlink, isOurLink, pruneEmptyDirs } from './linker';
 import * as manifestStore from './manifestStore';
-import { dedupeBranchNames } from './branchNames';
+import { applyBranchFilter, dedupeBranchNames } from './branchNames';
 import { ignoredByRootGitignore, patternFor, ensurePatterns } from './gitignore';
 import * as selectionStore from './selectionStore';
 import {
@@ -432,7 +432,7 @@ export class LoadoutCore {
 
   async listBranches(source: string): Promise<string[]> {
     const src = this.sourceByName(source);
-    return dedupeBranchNames(await listAllBranchRefs(src.workspaceDir));
+    return applyBranchFilter(dedupeBranchNames(await listAllBranchRefs(src.workspaceDir)), src.branchFilter);
   }
 
   // Resolves gitignore patterns for the given dest paths and appends

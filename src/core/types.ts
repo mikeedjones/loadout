@@ -44,6 +44,19 @@ export interface PathRule {
   replace: string;
 }
 
+// Persisted, per-source narrowing of which branches this source ever shows
+// (Browse branches, branch quick-picks) — distinct from the global,
+// session-only substring filter in state.ts#branchFilter, which applies
+// equally to every source and resets each session. `include`/`exclude` are
+// JS regex patterns (no delimiters, always applied with the `g` flag): when
+// `include` is set, only branches matching at least one pattern are kept;
+// `exclude` is then applied on top, dropping any branch matching any of its
+// patterns.
+export interface BranchFilter {
+  include?: string[];
+  exclude?: string[];
+}
+
 // One configured skills repo: its own tooling-repo checkout, linked into a
 // subpath of the shared target repo. Several of these can point at the same
 // repoRoot at once (see CoreOptions) — pathRules is what lets them land in
@@ -54,6 +67,7 @@ export interface RepoSource {
   remoteUrl?: string; // set when `repo` was a git URL, cloned into workspaceDir
   sourcePath?: string; // subdir within each branch holding content; default 'repo' for zero-config sources, '' for loadout.repos entries
   pathRules?: PathRule[]; // srcRel -> destRel transform; default [{'<AGENTS>' -> '.claude'}, {trailing 'AGENTS.md' -> 'CLAUDE.md'}]; [] mirrors paths unchanged
+  branchFilter?: BranchFilter; // narrows which of this source's branches are ever listed
 }
 
 export interface CoreOptions {

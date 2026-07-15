@@ -248,6 +248,22 @@
                     }
                   }
                 }
+              },
+              "branchFilter": {
+                "type": "object",
+                "description": "Persisted, per-repo narrowing of which of this source's branches are ever shown (Browse branches, branch quick-picks) — distinct from the interactive \"Filter branches\" session filter, which is global and not persisted. When `include` is set, only branches matching at least one of its regexes are kept; `exclude` is then applied on top, dropping any branch matching one of its regexes. Omit either (or the whole setting) to skip that step.",
+                "properties": {
+                  "include": {
+                    "type": "array",
+                    "description": "JS regexes (no delimiters); only branches matching at least one are kept.",
+                    "items": { "type": "string" }
+                  },
+                  "exclude": {
+                    "type": "array",
+                    "description": "JS regexes (no delimiters); branches matching any of these are dropped, after `include` is applied.",
+                    "items": { "type": "string" }
+                  }
+                }
               }
             }
           }
