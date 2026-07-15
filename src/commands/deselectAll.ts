@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { reloadAll, state } from '../state';
+import { refreshStatus, state } from '../state';
 import { runOp, withProgress } from '../runOp';
 import { reportResult } from './shared';
 
@@ -15,6 +15,6 @@ export async function cmdDeselectAll(): Promise<void> {
   );
   if (pick !== 'Deselect all') return;
   const res = await withProgress('Loadout: deselecting all…', () => runOp({}, (core) => core.disableAll()));
-  await reloadAll();
+  await refreshStatus();
   reportResult('deselect all', res);
 }

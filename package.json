@@ -217,6 +217,11 @@
     "configuration": {
       "title": "Loadout",
       "properties": {
+        "loadout.debug": {
+          "type": "boolean",
+          "default": false,
+          "description": "Log every git subprocess call and its duration, plus top-level operation timings, to the \"Loadout\" output channel. Turn on to diagnose slowness (e.g. in a remote/container dev environment)."
+        },
         "loadout.repos": {
           "type": "array",
           "default": [],

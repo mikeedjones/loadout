@@ -1,4 +1,4 @@
-import { reloadAll, state } from '../state';
+import { refreshStatus, state } from '../state';
 import { runOp, withProgress } from '../runOp';
 import { pickBranchForSelectAll, reportResult, selectAllInBranch } from './shared';
 
@@ -10,12 +10,12 @@ export async function cmdLink(): Promise<void> {
     if (!picked) return;
     const selectRes = await selectAllInBranch(picked.source, picked.branch);
     if (selectRes.failed) {
-      await reloadAll();
+      await refreshStatus();
       reportResult(`select all in ${picked.branch}`, selectRes);
       return;
     }
   }
   const res = await withProgress('Loadout: linking…', () => runOp({}, (core) => core.link()));
-  await reloadAll();
+  await refreshStatus();
   reportResult('link', res);
 }

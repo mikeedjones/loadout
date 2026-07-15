@@ -1,4 +1,4 @@
-import { LoadoutTreeItem, reloadAll } from '../state';
+import { LoadoutTreeItem, refreshStatus } from '../state';
 import { runOp, withProgress } from '../runOp';
 import { reportResult } from './shared';
 
@@ -11,6 +11,6 @@ export async function cmdDeselectAllInBranch(item: LoadoutTreeItem): Promise<voi
     `Loadout: deselecting all files in ${meta.branch}…`,
     () => runOp({}, (core) => core.disable(meta.source, meta.branch))
   );
-  await reloadAll();
+  await refreshStatus();
   reportResult(`deselect all in ${meta.branch}`, res);
 }

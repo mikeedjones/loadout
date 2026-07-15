@@ -3,12 +3,18 @@ import * as path from 'path';
 
 import * as git from './gitPlumbing';
 
-// Is `destRel` matched by a glob in `repoRoot`'s *root* .gitignore? We let
-// git do the matching (correct gitignore semantics) but only accept a match
-// whose source is the root .gitignore — nested .gitignores don't count.
-export async function ignoredByRootGitignore(repoRoot: string, destRel: string): Promise<boolean> {
-  const result = await git.checkIgnoreV(repoRoot, destRel);
-  return result.ignored && result.source === '.gitignore';
+// Which of `destRels` are matched by a glob in `repoRoot`'s *root*
+// .gitignore? We let git do the matching (correct gitignore semantics) but
+// only accept a match whose source is the root .gitignore — nested
+// .gitignores don't count. Checks every path in one `git check-ignore`
+// call rather than one call per path.
+export async function ignoredByRootGitignoreBatch(repoRoot: string, destRels: string[]): Promise<Set<string>> {
+  const results = await git.checkIgnoreBatch(repoRoot, destRels);
+  const ignored = new Set<string>();
+  for (const [destRel, result] of results) {
+    if (result.ignored && result.source === '.gitignore') ignored.add(destRel);
+  }
+  return ignored;
 }
 
 // An exact, always-anchoring gitignore pattern for one dest path.

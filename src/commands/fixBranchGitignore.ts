@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { withProgress } from '../runOp';
-import { logLine, reloadAll } from '../state';
+import { logLine, refreshStatus } from '../state';
 import { getCore, resolveTarget } from '../target';
 
 // Triggered by the "N files not gitignored" warning row in Browse branches
@@ -17,6 +17,6 @@ export async function cmdFixBranchGitignore(source: string, branch: string, dest
 
   const { added } = await withProgress('Loadout: adding to .gitignore…', () => core.fixGitignore(destRels));
   logLine(`added to .gitignore: ${added.join(', ')}`);
-  await reloadAll();
+  await refreshStatus();
   vscode.window.showInformationMessage(`Loadout: added ${added.length} pattern${added.length === 1 ? '' : 's'} to .gitignore.`);
 }

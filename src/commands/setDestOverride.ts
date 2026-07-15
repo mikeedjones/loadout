@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { LoadoutTreeItem, reloadAll, state } from '../state';
+import { LoadoutTreeItem, refreshStatus, state } from '../state';
 import { runOp, withProgress } from '../runOp';
 import { reportResult } from './shared';
 
@@ -27,6 +27,6 @@ export async function cmdSetDestOverride(item: LoadoutTreeItem): Promise<void> {
     `Loadout: setting destination for ${meta.srcRel}…`,
     () => runOp({}, (core) => core.setDestOverride(meta.source, meta.branch, meta.srcRel, destOverride))
   );
-  await reloadAll();
+  await refreshStatus();
   reportResult(destOverride ? 'set destination' : 'reset destination', res);
 }

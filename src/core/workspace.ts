@@ -24,7 +24,7 @@ import { applyPathRules } from './linkPaths';
 import { createSymlink, isOurLink, pruneEmptyDirs } from './linker';
 import * as manifestStore from './manifestStore';
 import { applyBranchFilter, dedupeBranchNames } from './branchNames';
-import { ignoredByRootGitignore, patternFor, ensurePatterns } from './gitignore';
+import { ignoredByRootGitignoreBatch, patternFor, ensurePatterns } from './gitignore';
 import * as selectionStore from './selectionStore';
 import {
   CoreOptions,
@@ -189,6 +189,7 @@ export class LoadoutCore {
     const events: WorkspaceEvent[] = [];
     const grouped = this.groupByDest(pairs);
     const manifestEntries = new Map<string, string[]>(this.sources.map((s) => [s.name, [] as string[]]));
+    const ignored = await ignoredByRootGitignoreBatch(this.repoRoot, [...grouped.keys()]);
 
     for (const [destRel, owners] of grouped) {
       if (owners.length > 1) {
@@ -218,7 +219,7 @@ export class LoadoutCore {
         continue;
       }
 
-      if (!(await ignoredByRootGitignore(this.repoRoot, destRel))) {
+      if (!ignored.has(destRel)) {
         events.push({ type: 'SKIP', destRel, code: 'NOT_GITIGNORED', reason: 'no matching glob in root .gitignore' });
         continue;
       }
@@ -364,16 +365,20 @@ export class LoadoutCore {
       selectionStore.read(src.workspaceDir).filter((p) => p.branch === branch).map((p) => [p.srcRel, p] as const)
     );
 
+    const srcRels = await branchFiles(src.workspaceDir, branch, src.sourcePath);
+    const destRels = srcRels.map((srcRel) => this.destRelFor(src, selected.get(srcRel) ?? { srcRel }));
+    const ignored = await ignoredByRootGitignoreBatch(this.repoRoot, destRels);
+
     const entries: ListEntry[] = [];
-    for (const srcRel of await branchFiles(src.workspaceDir, branch, src.sourcePath)) {
+    srcRels.forEach((srcRel, i) => {
       const pair = selected.get(srcRel);
-      const destRel = this.destRelFor(src, pair ?? { srcRel });
-      if (!(await ignoredByRootGitignore(this.repoRoot, destRel))) {
+      const destRel = destRels[i];
+      if (!ignored.has(destRel)) {
         entries.push({ state: 'SKIP', srcRel, destRel, reason: 'no matching glob in root .gitignore' });
-        continue;
+        return;
       }
       entries.push(pair ? { state: 'ON', srcRel, destRel, destOverride: pair.destOverride } : { state: 'OFF', srcRel, destRel });
-    }
+    });
     return { branch, entries };
   }
 

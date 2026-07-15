@@ -12,12 +12,37 @@ import { WorktreeAddError } from './types';
 
 const execFile = util.promisify(cp.execFile);
 
+// Every subprocess spawn in this module funnels through logSpawn so a
+// caller (extension.ts, wired to the `loadout.debug` setting) can see
+// exactly which git invocations run and how long each took — the thing to
+// look at first when the extension feels slow somewhere it shouldn't,
+// especially in a remote/container dev environment where process-spawn and
+// disk-I/O overhead can be an order of magnitude higher than local. A no-op
+// until a logger is set, so this costs one Date.now() call per spawn by
+// default.
+let debugSink: ((msg: string) => void) | undefined;
+
+export function setDebugLogger(fn: ((msg: string) => void) | undefined): void {
+  debugSink = fn;
+}
+
+async function logSpawn<T>(label: string, run: () => Promise<T>): Promise<T> {
+  const start = Date.now();
+  try {
+    return await run();
+  } finally {
+    debugSink?.(`${label} (${Date.now() - start}ms)`);
+  }
+}
+
 async function git(dir: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
-  const { stdout } = await execFile('git', ['-C', dir, ...args], {
-    maxBuffer: 10 * 1024 * 1024,
-    ...(env ? { env } : {}),
+  return logSpawn(`git -C ${dir} ${args.join(' ')}`, async () => {
+    const { stdout } = await execFile('git', ['-C', dir, ...args], {
+      maxBuffer: 10 * 1024 * 1024,
+      ...(env ? { env } : {}),
+    });
+    return stdout;
   });
-  return stdout;
 }
 
 export async function gitInit(dir: string): Promise<void> {
@@ -32,7 +57,9 @@ export async function gitInit(dir: string): Promise<void> {
 export async function gitClone(url: string, dest: string): Promise<void> {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   try {
-    await execFile('git', ['clone', '--', url, dest], { maxBuffer: 10 * 1024 * 1024 });
+    await logSpawn(`git clone ${url} ${dest}`, () =>
+      execFile('git', ['clone', '--', url, dest], { maxBuffer: 10 * 1024 * 1024 })
+    );
   } catch (err) {
     fs.rmSync(dest, { recursive: true, force: true });
     throw err;
@@ -99,19 +126,48 @@ export interface CheckIgnoreResult {
   source?: string;
 }
 
-// Is `destRel` matched by a glob in `repoRoot`'s gitignore? We let git do the
-// matching (correct gitignore semantics), but hand back which file the
-// matching pattern came from so callers can require it be the *root*
-// .gitignore specifically. A non-zero exit (no match) is expected, not an
-// error.
-export async function checkIgnoreV(repoRoot: string, destRel: string): Promise<CheckIgnoreResult> {
+// Resolves every destRel in one `git check-ignore` invocation instead of
+// one process per path. A per-file loop calling this once each is the
+// dominant cost when listing a branch with many files — process-spawn and
+// repo-metadata-read overhead that's negligible locally can dominate where
+// that overhead is higher (e.g. remote/container dev environments). -z
+// NUL-delimits both the --stdin input and the output fields, so paths with
+// spaces or other odd characters round-trip safely. A path that never
+// appears in the output was never matched — the default `false` entry it
+// starts with is left as-is.
+export async function checkIgnoreBatch(
+  repoRoot: string,
+  destRels: string[]
+): Promise<Map<string, CheckIgnoreResult>> {
+  const results = new Map<string, CheckIgnoreResult>(destRels.map((d) => [d, { ignored: false }]));
+  if (destRels.length === 0) return results;
+
+  const start = Date.now();
+  const promise = execFile('git', ['-C', repoRoot, 'check-ignore', '-v', '-z', '--stdin'], {
+    maxBuffer: 10 * 1024 * 1024,
+  });
+  promise.child.stdin!.end(destRels.join('\0') + '\0');
+
   try {
-    const stdout = await git(repoRoot, ['check-ignore', '-v', '--', destRel]);
-    const line = stdout.split('\n')[0] || '';
-    const source = line.split(':')[0];
-    return { ignored: true, source };
+    const { stdout } = await promise;
+    applyCheckIgnoreBatchOutput(stdout, results);
   } catch {
-    return { ignored: false };
+    // Exit code 1 means none of the paths matched — the all-`false`
+    // default already reflects that, so there's nothing to apply.
+  } finally {
+    debugSink?.(`git -C ${repoRoot} check-ignore -v -z --stdin (${destRels.length} paths) (${Date.now() - start}ms)`);
+  }
+  return results;
+}
+
+// Parses `-v -z` output: repeating NUL-terminated (source, linenum, pattern,
+// pathname) quadruples, one per matched path.
+function applyCheckIgnoreBatchOutput(stdout: string, results: Map<string, CheckIgnoreResult>): void {
+  const fields = stdout.split('\0');
+  for (let i = 0; i + 3 < fields.length; i += 4) {
+    const source = fields[i];
+    const pathname = fields[i + 3];
+    if (pathname) results.set(pathname, { ignored: true, source });
   }
 }
 

@@ -1,6 +1,7 @@
 // Shared mutable state for the extension's two tree views and status bar —
 // set once by activate() via initState(), then read by the tree providers
-// and written by command handlers via reloadAll()/setBranchFilter(). No
+// and written by command handlers via reloadAll()/refreshStatus()/
+// setBranchFilter(). No
 // business logic here: see ./treeViewModel.ts and ./reportPlan.ts for the
 // testable decision logic the views/commands build on.
 
@@ -10,7 +11,7 @@ import * as vscode from 'vscode';
 import { gitClone } from './core/gitPlumbing';
 import { StatusResult } from './core/types';
 import { Target } from './core/resolveTarget';
-import { getCore, resolveTarget } from './target';
+import { getConfig, getCore, resolveTarget } from './target';
 
 export type ProviderStatus = StatusResult & { error?: string };
 
@@ -78,6 +79,24 @@ export function logLine(line: unknown): void {
   output.appendLine(String(line).replace(/\n$/, ''));
 }
 
+function debugEnabled(): boolean {
+  return !!getConfig().get<boolean>('debug');
+}
+
+// Times `fn` and logs it (under loadout.debug) as `[timing] label: Nms` —
+// the top-level counterpart to gitPlumbing's per-subprocess logging, so a
+// slow refresh/expand can be attributed to a specific operation before
+// digging into which git call inside it is slow.
+export async function timed<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  if (!debugEnabled()) return fn();
+  const start = Date.now();
+  try {
+    return await fn();
+  } finally {
+    logLine(`[timing] ${label}: ${Date.now() - start}ms`);
+  }
+}
+
 // Substring filter over the "Browse branches" root list, since that can get
 // long. Not persisted; resets each session.
 export function setBranchFilter(value: string): void {
@@ -124,33 +143,61 @@ async function ensureClonedSources(t: Target): Promise<void> {
 }
 
 export async function reloadAll(): Promise<void> {
-  const t = await resolveTarget();
-  await ensureClonedSources(t);
-  const core = getCore(t);
-  if (!core) {
-    state.status = {
-      ...EMPTY_STATUS,
-      error:
-        t.error ||
-        'Open the loadout tooling repo (a git repo with a repo/ dir on some branch), or set loadout.repos.',
-    };
-    state.sourceNames = [];
-    state.branchesBySource = new Map();
-  } else {
-    try {
-      state.status = await core.status();
-      state.sourceNames = core.sources.map((s) => s.name);
-      const entries = await Promise.all(
-        state.sourceNames.map(async (name) => [name, await core.listBranches(name)] as const)
-      );
-      state.branchesBySource = new Map(entries);
-    } catch (err: any) {
-      state.status = { ...EMPTY_STATUS, error: err.message };
+  await timed('reloadAll', async () => {
+    const t = await resolveTarget();
+    await ensureClonedSources(t);
+    const core = getCore(t);
+    if (!core) {
+      state.status = {
+        ...EMPTY_STATUS,
+        error:
+          t.error ||
+          'Open the loadout tooling repo (a git repo with a repo/ dir on some branch), or set loadout.repos.',
+      };
       state.sourceNames = [];
       state.branchesBySource = new Map();
+    } else {
+      try {
+        state.status = await timed('core.status()', () => core.status());
+        state.sourceNames = core.sources.map((s) => s.name);
+        const entries = await Promise.all(
+          state.sourceNames.map(
+            async (name) => [name, await timed(`core.listBranches(${name})`, () => core.listBranches(name))] as const
+          )
+        );
+        state.branchesBySource = new Map(entries);
+      } catch (err: any) {
+        state.status = { ...EMPTY_STATUS, error: err.message };
+        state.sourceNames = [];
+        state.branchesBySource = new Map();
+      }
     }
-  }
-  updateStatusBar(state.status);
-  selectionProvider.refresh();
-  branchesProvider.refresh();
+    updateStatusBar(state.status);
+    selectionProvider.refresh();
+    branchesProvider.refresh();
+  });
+}
+
+// Lighter counterpart to reloadAll, for commands that only mutate
+// selection/link state (toggle, link, clean, setDestOverride, ...) — never
+// which branches exist. Re-resolving repoRoot/sources and re-status()ing is
+// still needed (selection/clashes changed), but state.sourceNames and
+// state.branchesBySource are left untouched, skipping a `git branch -a` per
+// source that a selection-only change can't have affected. Commands that
+// actually can add/remove branches (consolidate, fetchUpdates, initialize)
+// still call the full reloadAll.
+export async function refreshStatus(): Promise<void> {
+  await timed('refreshStatus', async () => {
+    const core = getCore(await resolveTarget());
+    if (core) {
+      try {
+        state.status = await timed('core.status()', () => core.status());
+      } catch (err: any) {
+        state.status = { ...EMPTY_STATUS, error: err.message };
+      }
+    }
+    updateStatusBar(state.status);
+    selectionProvider.refresh();
+    branchesProvider.refresh();
+  });
 }
