@@ -9,7 +9,7 @@ import { LoadoutCore } from '../core/workspace';
 import { WorkspaceEvent } from '../core/types';
 import { OpResult, planConsolidateResult, planReport } from '../reportPlan';
 import { runOp, withProgress } from '../runOp';
-import { logLine, output, reloadAll } from '../state';
+import { logLine, output, refreshStatus } from '../state';
 import { getCore, resolveTarget } from '../target';
 
 export function reportResult(verb: string, res: OpResult): void {
@@ -70,7 +70,7 @@ export async function fixGitignoreAndRetry(
       return retry(core);
     })
   );
-  await reloadAll();
+  await refreshStatus();
   reportResult(verb, res);
 }
 

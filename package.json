@@ -2,7 +2,7 @@
   "name": "loadout",
   "displayName": "Loadout",
   "description": "Visual control panel for the loadout symlink tool — view the selection, linked files, and run link/clean from the sidebar.",
-  "version": "0.1.3",
+  "version": "0.1.5",
   "publisher": "mikeedjones",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -217,6 +217,11 @@
     "configuration": {
       "title": "Loadout",
       "properties": {
+        "loadout.debug": {
+          "type": "boolean",
+          "default": false,
+          "description": "Log every git subprocess call and its duration, plus top-level operation timings, to the \"Loadout\" output channel. Turn on to diagnose slowness (e.g. in a remote/container dev environment)."
+        },
         "loadout.repos": {
           "type": "array",
           "default": [],

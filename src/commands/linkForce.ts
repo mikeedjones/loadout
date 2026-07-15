@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { reloadAll } from '../state';
+import { refreshStatus } from '../state';
 import { runOp, withProgress } from '../runOp';
 import { reportResult } from './shared';
 
@@ -10,6 +10,6 @@ export async function cmdLinkForce(): Promise<void> {
   );
   if (pick !== 'Force link') return;
   const res = await withProgress('Loadout: force linking…', () => runOp({ force: true }, (core) => core.link()));
-  await reloadAll();
+  await refreshStatus();
   reportResult('force link', res);
 }

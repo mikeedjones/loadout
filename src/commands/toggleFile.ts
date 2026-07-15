@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { LoadoutTreeItem, reloadAll } from '../state';
+import { LoadoutTreeItem, refreshStatus } from '../state';
 import { runOp, withProgress } from '../runOp';
 import { reportResult } from './shared';
 
@@ -14,6 +14,6 @@ export async function cmdToggleFile(item: LoadoutTreeItem): Promise<void> {
     `Loadout: ${enabling ? 'enabling' : 'disabling'} ${meta.srcRel}…`,
     () => runOp({}, (core) => (enabling ? core.enable(meta.source, meta.branch, meta.srcRel) : core.disable(meta.source, meta.branch, meta.srcRel)))
   );
-  await reloadAll();
+  await refreshStatus();
   reportResult(action, res);
 }

@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { reloadAll } from '../state';
+import { refreshStatus } from '../state';
 import { runOp, withProgress } from '../runOp';
 import { reportResult } from './shared';
 
@@ -10,6 +10,6 @@ export async function cmdClean(): Promise<void> {
   );
   if (pick !== 'Clean') return;
   const res = await withProgress('Loadout: cleaning…', () => runOp({}, (core) => core.clean()));
-  await reloadAll();
+  await refreshStatus();
   reportResult('clean', res);
 }

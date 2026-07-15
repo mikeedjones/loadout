@@ -26,8 +26,9 @@ import { cmdSelectAllInBranch } from './commands/selectAllInBranch';
 import { cmdSetDestOverride } from './commands/setDestOverride';
 import { cmdShowOutput } from './commands/showOutput';
 import { cmdToggleFile } from './commands/toggleFile';
+import { setDebugLogger } from './core/gitPlumbing';
 import { initState, LoadoutTreeItem, reloadAll } from './state';
-import { initCloneCacheDir } from './target';
+import { getConfig, initCloneCacheDir } from './target';
 import { BranchesProvider } from './views/branchesProvider';
 import { SelectionProvider } from './views/selectionProvider';
 
@@ -35,6 +36,9 @@ export function activate(context: vscode.ExtensionContext): void {
   initCloneCacheDir(path.join(context.globalStorageUri.fsPath, 'clones'));
 
   const output = vscode.window.createOutputChannel('Loadout');
+  setDebugLogger((msg) => {
+    if (getConfig().get<boolean>('debug')) output.appendLine(`[git] ${msg}`);
+  });
   const selectionProvider = new SelectionProvider();
   const branchesProvider = new BranchesProvider();
 

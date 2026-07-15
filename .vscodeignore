@@ -8,4 +8,4 @@ test/**
 tsconfig.json
 **/*.map
 .env
-.claude/*
+.claude/**

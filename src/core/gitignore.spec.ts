@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ignoredByRootGitignore, patternFor, ensurePatterns } from './gitignore';
+import { ignoredByRootGitignoreBatch, patternFor, ensurePatterns } from './gitignore';
 
 function sh(cmd: string, args: string[], cwd: string): void {
   const res = spawnSync(cmd, args, { cwd });
@@ -17,7 +17,7 @@ describe('patternFor', () => {
   });
 });
 
-describe('ignoredByRootGitignore', () => {
+describe('ignoredByRootGitignoreBatch', () => {
   let repoRoot: string;
   beforeEach(() => {
     repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gitignore-test-'));
@@ -25,21 +25,35 @@ describe('ignoredByRootGitignore', () => {
   });
   afterEach(() => fs.rmSync(repoRoot, { recursive: true, force: true }));
 
-  it('is true for a path matched by the root .gitignore', async () => {
+  it('includes a path matched by the root .gitignore', async () => {
     fs.writeFileSync(path.join(repoRoot, '.gitignore'), 'CLAUDE.md\n');
-    assert.equal(await ignoredByRootGitignore(repoRoot, 'CLAUDE.md'), true);
+    const ignored = await ignoredByRootGitignoreBatch(repoRoot, ['CLAUDE.md']);
+    assert.equal(ignored.has('CLAUDE.md'), true);
   });
 
-  it('is false for a path with no matching pattern', async () => {
+  it('excludes a path with no matching pattern', async () => {
     fs.writeFileSync(path.join(repoRoot, '.gitignore'), 'CLAUDE.md\n');
-    assert.equal(await ignoredByRootGitignore(repoRoot, 'other.md'), false);
+    const ignored = await ignoredByRootGitignoreBatch(repoRoot, ['other.md']);
+    assert.equal(ignored.has('other.md'), false);
   });
 
-  it('is false when the only match comes from a nested (non-root) .gitignore', async () => {
+  it('excludes a path whose only match comes from a nested (non-root) .gitignore', async () => {
     fs.mkdirSync(path.join(repoRoot, 'frontend'));
     fs.writeFileSync(path.join(repoRoot, '.gitignore'), 'unrelated\n');
     fs.writeFileSync(path.join(repoRoot, 'frontend', '.gitignore'), 'CLAUDE.md\n');
-    assert.equal(await ignoredByRootGitignore(repoRoot, 'frontend/CLAUDE.md'), false);
+    const ignored = await ignoredByRootGitignoreBatch(repoRoot, ['frontend/CLAUDE.md']);
+    assert.equal(ignored.has('frontend/CLAUDE.md'), false);
+  });
+
+  it('resolves a mix of matched and unmatched paths in a single call', async () => {
+    fs.writeFileSync(path.join(repoRoot, '.gitignore'), 'CLAUDE.md\n');
+    const ignored = await ignoredByRootGitignoreBatch(repoRoot, ['CLAUDE.md', 'other.md', 'another.md']);
+    assert.deepEqual([...ignored], ['CLAUDE.md']);
+  });
+
+  it('returns an empty set for an empty input without shelling out', async () => {
+    const ignored = await ignoredByRootGitignoreBatch(repoRoot, []);
+    assert.deepEqual([...ignored], []);
   });
 });
 

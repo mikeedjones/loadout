@@ -6,7 +6,7 @@
 
 import * as vscode from 'vscode';
 import { ListEntry } from '../core/types';
-import { branchFilter, errorTreeItem, LoadoutTreeItem, logLine, state } from '../state';
+import { branchFilter, errorTreeItem, LoadoutTreeItem, logLine, state, timed } from '../state';
 import { getCore, resolveTarget } from '../target';
 import { buildBranchFileRows, filterBranchNames } from '../treeViewModel';
 
@@ -35,7 +35,7 @@ export class BranchesProvider implements vscode.TreeDataProvider<vscode.TreeItem
     const core = getCore(await resolveTarget());
     if (core) {
       try {
-        const { entries } = await core.list(source, branch);
+        const { entries } = await timed(`core.list(${source}, ${branch})`, () => core.list(source, branch));
         result = buildBranchFileRows(entries as ListEntry[]);
       } catch (err: any) {
         logLine(`! ${err.message}`);

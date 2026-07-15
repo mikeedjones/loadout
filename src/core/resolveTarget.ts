@@ -9,7 +9,6 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { looksLikeToolingRepo } from './detect';
 import { BranchFilter, PathRule, RepoSource } from './types';
 
 // The raw shape of one `loadout.repos` settings entry.
@@ -116,12 +115,20 @@ export interface ResolveTargetInput {
 //      common layout, where you open your actual project folder and a
 //      tooling repo is checked out as a subfolder inside it
 //   2. folders[0]
+// workspaceDir (used only by the zero-config fallback below, once
+// `loadout.repos` is confirmed empty) follows the same nested-folder match,
+// then falls back to the first open folder with a bare `.git` — no
+// content-based scan of unrelated folders, since that's unbounded in the
+// number of branches an open folder happens to have.
 export async function resolveTarget(input: ResolveTargetInput): Promise<Target> {
   const { cfgRepos, folders, cloneCacheDir } = input;
 
-  // Zero-config auto-detection chain — also what derives repoRootFromNesting,
+  // The nested-`<folder>/loadout` check is what derives repoRootFromNesting,
   // which repoRoot depends on regardless of whether `loadout.repos` ends up
-  // being used for sources.
+  // being used for sources — so it always runs. Its result also seeds
+  // workspaceDir, which nothing reads once `loadout.repos` is configured —
+  // see the zero-config fallback at the bottom of this function, its only
+  // consumer.
   let workspaceDir: string | undefined;
   let repoRootFromNesting: string | undefined;
   for (const r of folders) {
@@ -132,18 +139,6 @@ export async function resolveTarget(input: ResolveTargetInput): Promise<Target> 
       break;
     }
   }
-  if (!workspaceDir) {
-    for (const f of folders) {
-      if (await looksLikeToolingRepo(f)) {
-        workspaceDir = f;
-        break;
-      }
-    }
-  }
-  if (!workspaceDir) {
-    workspaceDir = folders.find((f) => fs.existsSync(path.join(f, '.git')));
-  }
-  workspaceDir = workspaceDir || folders[0];
 
   const repoRoot = repoRootFromNesting || folders[0];
 
@@ -225,7 +220,13 @@ export async function resolveTarget(input: ResolveTargetInput): Promise<Target> 
   }
 
   // Zero-config fallback: exactly today's single-repo behavior, wrapped as
-  // one implicit source.
+  // one implicit source. Only reached once `loadout.repos` is confirmed
+  // empty (the `if (cfgRepos.length)` block above always returns).
+  if (!workspaceDir) {
+    workspaceDir = folders.find((f) => fs.existsSync(path.join(f, '.git')));
+  }
+  workspaceDir = workspaceDir || folders[0];
+
   const sources: RepoSource[] = workspaceDir ? [{ name: path.basename(workspaceDir) || 'default', workspaceDir }] : [];
   return { repoRoot, sources };
 }
