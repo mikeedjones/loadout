@@ -8,9 +8,12 @@ or even just in a local folder somewhere.
 
 Loadout is a VS Code extension that makes it easy to manage and share these
 developer-specific files using multiple branches of multiple separate "tooling" repos
-using symlinks. It allows you to browse branches, toggle individual files on or off
-for your current project, and automatically creates symlinks to the selected files
-in your project root.
+It allows you to browse branches, toggle individual files on or off
+for your current project, and consolidate a selection of files into a new branch
+for sharing with others.
+
+Loadout uses symlinks to link selected files into your project, so whichever harness
+you use, extension, CLI, or other tooling, will see the files in their expected locations.
 
 ## Usage
 
