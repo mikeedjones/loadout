@@ -1,9 +1,16 @@
-# Loadout (VS Code extension)
+# Loadout - VS Code extension
 
-Symlinks developer-specific files — agent definitions, skills, prompts — from
-branches of a separate "tooling" repo into your project. Browse any branch,
-toggle individual files on or off (mixing files from multiple branches at
-once), and link/clean from the sidebar.
+Working in large monorepos or across multiple repos can mean a developer has
+a lot of LLM skills, prompts, and other configuration files that are specific to their
+own workflow. Not wanting to commit these files to the main repo so as not to impose
+them on other developers, they often end up scattered across branches or repos, 
+or even just in a local folder somewhere.
+
+Loadout is a VS Code extension that makes it easy to manage and share these
+developer-specific files using multiple branches of multiple separate "tooling" repos
+using symlinks. It allows you to browse branches, toggle individual files on or off
+for your current project, and automatically creates symlinks to the selected files
+in your project root.
 
 ## Usage
 
@@ -14,16 +21,14 @@ root:
 git clone <your-tooling-repo-url> loadout/
 ```
 
-Add `.md` files, skills, etc. to `loadout/repo`, mirroring your project's
+Add `.md` files, skills, etc. to `loadout`, mirroring your project's
 layout:
 
 ```
 loadout/
-├── repo/
-│   ├──.claude
-│   │   └── AGENTS.md          # remapped to ./CLAUDE.md
-│   └── backend/.claude/skills/my-skill/SKILL.md
-└── ...
+├──.claude
+│   └── AGENTS.md          # remapped to ./CLAUDE.md
+└── backend/.claude/skills/my-skill/SKILL.md
 ```
 
 No tooling repo yet? Run **Loadout: Initialize…** (or `loadout init`) to
@@ -163,11 +168,11 @@ shown, reset each time the window reloads):
 }
 ```
 
-`include`/`exclude` are lists of plain JS regexes (no delimiters, always
-applied globally). When `include` is set, only branches matching at least
-one of its patterns are kept; `exclude` is then applied on top of that,
-dropping any branch matching one of its patterns. Omit either list (or the
-whole `branchFilter`) to skip that step — the default is no filtering.
+`include`/`exclude` are lists of plain JS regexes (no delimiters). When
+`include` is set, only branches matching at least one of its patterns are
+kept; `exclude` is then applied on top of that, dropping any branch matching
+one of its patterns. Omit either list (or the whole `branchFilter`) to skip
+that step — the default is no filtering.
 
 ## Settings
 
@@ -189,13 +194,16 @@ loadout link                     re-sync symlinks from the current selection
 loadout list    <branch>         list a branch's files and enabled state
 loadout clean                    remove all links
 loadout status                   show selection and linked files
+loadout consolidate <branch>     bundle every currently-linked file into
+                                  one new branch (a fresh orphan commit);
+                                  -f overwrites an existing branch of that name
 loadout init                     scaffold a new tooling repo
 loadout help
 ```
 
 Options: `-n` dry run, `-f` force-overwrite, `-a`/`-c` rename
 `<AGENTS>`/`AGENTS.md`, `-r`/`-w` target/tooling repo paths, `-j`/`--json`,
-`-g`/`--fix-gitignore`.
+`-g`/`--fix-gitignore`, `-h`/`--help`.
 
 ## Development
 
