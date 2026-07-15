@@ -111,16 +111,6 @@ export async function lsTreeFiles(gitDir: string, ref: string, prefix: string): 
   }
 }
 
-// True if `ref`'s root tree has a tree (directory) entry named `dirName`.
-export async function treeHasDir(gitDir: string, ref: string, dirName: string): Promise<boolean> {
-  try {
-    const stdout = await git(gitDir, ['ls-tree', ref, '--', dirName]);
-    return stdout.split('\n').some((line) => line.split(/\s+/)[1] === 'tree');
-  } catch {
-    return false;
-  }
-}
-
 export interface CheckIgnoreResult {
   ignored: boolean;
   source?: string;

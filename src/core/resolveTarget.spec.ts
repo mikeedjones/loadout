@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { GitFixture } from '../../test/gitFixture';
+import { setDebugLogger } from './gitPlumbing';
 import { looksLikeRemoteUrl, parseCfgRepos, resolveTarget, slugForCloneUrl } from './resolveTarget';
+
+function sh(cmd: string, args: string[], cwd: string): void {
+  const res = spawnSync(cmd, args, { cwd });
+  if (res.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed: ${res.stderr}`);
+}
 
 function firstWorkspaceDir(target: Awaited<ReturnType<typeof resolveTarget>>): string | undefined {
   return target.sources[0]?.workspaceDir;
@@ -21,16 +28,6 @@ describe('resolveTarget', () => {
     const target = await resolveTarget({ cfgRepos: [], folders: [fx.root] });
     assert.equal(firstWorkspaceDir(target), fx.workspaceDir);
     assert.equal(target.repoRoot, fx.root);
-  });
-
-  it('falls back to a folder that structurally looks like a tooling repo', async () => {
-    fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
-    // fx.workspaceDir has a branch with a root repo/ dir, but is not nested
-    // under any of the given folders, so nesting doesn't match; it should
-    // still be picked directly via looksLikeToolingRepo.
-    const target = await resolveTarget({ cfgRepos: [], folders: [fx.repoDir, fx.workspaceDir] });
-    assert.equal(firstWorkspaceDir(target), fx.workspaceDir);
-    assert.equal(target.repoRoot, fx.repoDir);
   });
 
   it('falls back to a folder with a bare .git when no structural match exists', async () => {
@@ -188,6 +185,31 @@ describe('resolveTarget', () => {
       });
       assert.equal(target.sources.length, 1);
       assert.equal(target.sources[0].workspaceDir, fx.workspaceDir);
+    });
+
+    it('never shells out to git to auto-detect an open folder once loadout.repos is configured', async () => {
+      // fx.repoDir is a plain git repo with several branches. A previous
+      // version of resolveTarget always content-scanned every open folder
+      // (one `git ls-tree` per branch) looking for a workspaceDir it would
+      // then discard, since cfgRepos takes over sources entirely — a
+      // pathological cost on a folder with hundreds/thousands of branches
+      // (e.g. a large work monorepo opened alongside an unrelated
+      // loadout.repos-configured tooling repo). Locks in that no git-based
+      // auto-detection of any kind runs in this path.
+      for (const name of ['branch-a', 'branch-b', 'branch-c']) {
+        sh('git', ['checkout', '-q', '-b', name], fx.repoDir);
+        sh('git', ['commit', '-q', '--allow-empty', '-m', name], fx.repoDir);
+      }
+
+      const calls: string[] = [];
+      setDebugLogger((msg) => calls.push(msg));
+      try {
+        await resolveTarget({ cfgRepos: [{ name: 'x', repo: fx.workspaceDir }], folders: [fx.repoDir] });
+      } finally {
+        setDebugLogger(undefined);
+      }
+
+      assert.equal(calls.some((c) => c.includes(fx.repoDir)), false);
     });
 
     it('reports an error and no sources when repo is empty', async () => {
