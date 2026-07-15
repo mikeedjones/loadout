@@ -15,6 +15,17 @@ for sharing with others.
 Loadout uses symlinks to link selected files into your project, so whichever harness
 you use, extension, CLI, or other tooling, will see the files in their expected locations.
 
+<table>
+<tr>
+<td width="50%">Tick files on/off in the sidebar…</td>
+<td width="50%">…and they appear as symlinks in your project tree</td>
+</tr>
+<tr>
+<td valign="top"><img src="media/management-panel.png" alt="The Loadout sidebar: Selection shows active files and their source branch, Browse Branches lets you tick files on or off"></td>
+<td valign="top"><img src="media/symlinks.png" alt="Files linked from a tooling repo appear as symlinks in your project tree"></td>
+</tr>
+</table>
+
 ## Usage
 
 Clone your tooling repo into a gitignored `loadout/` folder in your project
@@ -204,17 +215,10 @@ Options: `-n` dry run, `-f` force-overwrite, `-a`/`-c` rename
 `<AGENTS>`/`AGENTS.md`, `-r`/`-w` target/tooling repo paths, `-j`/`--json`,
 `-g`/`--fix-gitignore`, `-h`/`--help`.
 
-## Development
+## Contributing
 
-```bash
-npm install
-npm test          # compiles, then runs unit + integration tests
-npm run compile   # or npm run watch
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md) for build, test, and packaging instructions.
 
-Build and install the extension:
+## Credits
 
-```bash
-npx --yes @vscode/vsce package --allow-missing-repository --skip-license -o loadout.vsix
-code --install-extension loadout.vsix --force
-```
+Thanks to [@morris7](https://github.com/morris7) for the first implementation of this extension and insightful feedback on the design and functionality.
