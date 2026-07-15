@@ -80,8 +80,8 @@ describe('resolveTarget', () => {
     it('maps each entry to a RepoSource, resolving a relative repo path against folders[0]', async () => {
       const target = await resolveTarget({
         cfgRepos: [
-          { name: 'backend', repo: fx.workspaceDir, destPrefix: 'packages/backend' },
-          { name: 'frontend', repo: 'relative-tooling-dir', destPrefix: 'packages/frontend' },
+          { name: 'backend', repo: fx.workspaceDir, pathRules: [{ match: '^', replace: 'packages/backend/' }] },
+          { name: 'frontend', repo: 'relative-tooling-dir', pathRules: [{ match: '^', replace: 'packages/frontend/' }] },
         ],
         folders: [fx.root],
       });
@@ -90,19 +90,27 @@ describe('resolveTarget', () => {
         name: 'backend',
         workspaceDir: fx.workspaceDir,
         sourcePath: '',
-        destPrefix: 'packages/backend',
-        pathOverrides: undefined,
+        pathRules: [{ match: '^', replace: 'packages/backend/' }],
       });
       assert.equal(target.sources[1].workspaceDir, path.resolve(fx.root, 'relative-tooling-dir'));
     });
 
-    it('passes pathOverrides through unchanged', async () => {
-      const overrides = [{ match: 'skills/foo', destPrefix: 'custom/foo' }];
+    it('passes pathRules through unchanged', async () => {
+      const rules = [{ match: '^skills/foo', replace: 'custom/foo' }];
       const target = await resolveTarget({
-        cfgRepos: [{ name: 'repo', repo: fx.workspaceDir, pathOverrides: overrides }],
+        cfgRepos: [{ name: 'repo', repo: fx.workspaceDir, pathRules: rules }],
         folders: [fx.root],
       });
-      assert.deepEqual(target.sources[0].pathOverrides, overrides);
+      assert.deepEqual(target.sources[0].pathRules, rules);
+    });
+
+    it('reports an error and no sources when a pathRules match is not a valid regex', async () => {
+      const target = await resolveTarget({
+        cfgRepos: [{ name: 'repo', repo: fx.workspaceDir, pathRules: [{ match: '(unclosed', replace: 'x' }] }],
+        folders: [fx.root],
+      });
+      assert.deepEqual(target.sources, []);
+      assert.match(target.error || '', /"repo".*invalid pathRules match/);
     });
 
     it('passes a custom sourcePath through', async () => {
@@ -121,16 +129,16 @@ describe('resolveTarget', () => {
       assert.equal(target.sources[0].sourcePath, '');
     });
 
-    it('passes a custom rename mapping through, omitting it when unset', async () => {
+    it('passes a custom pathRules list through, omitting it when unset', async () => {
       const target = await resolveTarget({
         cfgRepos: [
           { name: 'plain', repo: fx.workspaceDir },
-          { name: 'no-rename', repo: fx.workspaceDir, rename: {} },
+          { name: 'no-rename', repo: fx.workspaceDir, pathRules: [] },
         ],
         folders: [fx.root],
       });
-      assert.equal(target.sources[0].rename, undefined);
-      assert.deepEqual(target.sources[1].rename, {});
+      assert.equal(target.sources[0].pathRules, undefined);
+      assert.deepEqual(target.sources[1].pathRules, []);
     });
 
     it('reports an error and no sources on a duplicate name', async () => {
@@ -176,8 +184,7 @@ describe('resolveTarget', () => {
           workspaceDir: path.join('/cache', slugForCloneUrl(url)),
           remoteUrl: url,
           sourcePath: '',
-          destPrefix: undefined,
-          pathOverrides: undefined,
+          pathRules: undefined,
         },
       ]);
     });
@@ -249,49 +256,37 @@ describe('parseCfgRepos', () => {
       'not-an-object',
     ]);
     assert.deepEqual(parsed, [
-      { name: 'ok', repo: '/a', sourcePath: undefined, rename: undefined, destPrefix: undefined, pathOverrides: undefined },
+      { name: 'ok', repo: '/a', sourcePath: undefined, pathRules: undefined },
     ]);
   });
 
   it('passes optional string fields through when present', () => {
     const parsed = parseCfgRepos([
-      { name: 'repo', repo: '/a', sourcePath: 'skills', rename: { '<AGENTS>': '.agents' }, destPrefix: 'packages/repo' },
+      { name: 'repo', repo: '/a', sourcePath: 'skills', pathRules: [{ match: '<AGENTS>', replace: '.agents' }] },
     ]);
     assert.deepEqual(parsed[0], {
       name: 'repo',
       repo: '/a',
       sourcePath: 'skills',
-      rename: { '<AGENTS>': '.agents' },
-      destPrefix: 'packages/repo',
-      pathOverrides: undefined,
+      pathRules: [{ match: '<AGENTS>', replace: '.agents' }],
     });
   });
 
-  it('accepts an empty rename mapping', () => {
-    const parsed = parseCfgRepos([{ name: 'repo', repo: '/a', rename: {} }]);
-    assert.deepEqual(parsed[0].rename, {});
+  it('accepts an empty pathRules list', () => {
+    const parsed = parseCfgRepos([{ name: 'repo', repo: '/a', pathRules: [] }]);
+    assert.deepEqual(parsed[0].pathRules, []);
   });
 
-  it('drops rename when it is not a plain string-to-string object', () => {
-    assert.equal(parseCfgRepos([{ name: 'repo', repo: '/a', rename: 'nope' }])[0].rename, undefined);
-    assert.equal(parseCfgRepos([{ name: 'repo', repo: '/a', rename: [] }])[0].rename, undefined);
-    assert.equal(parseCfgRepos([{ name: 'repo', repo: '/a', rename: { a: 1 } }])[0].rename, undefined);
-    assert.equal(parseCfgRepos([{ name: 'repo', repo: '/a', rename: null }])[0].rename, undefined);
+  it('drops pathRules when it is not an array of {match, replace} objects', () => {
+    assert.equal(parseCfgRepos([{ name: 'repo', repo: '/a', pathRules: 'nope' }])[0].pathRules, undefined);
+    assert.equal(parseCfgRepos([{ name: 'repo', repo: '/a', pathRules: {} }])[0].pathRules, undefined);
+    assert.equal(parseCfgRepos([{ name: 'repo', repo: '/a', pathRules: [{ match: 'x' }] }])[0].pathRules, undefined);
+    assert.equal(parseCfgRepos([{ name: 'repo', repo: '/a', pathRules: [{ match: 1, replace: 'x' }] }])[0].pathRules, undefined);
+    assert.equal(parseCfgRepos([{ name: 'repo', repo: '/a', pathRules: null }])[0].pathRules, undefined);
   });
 
-  it('ignores non-string optional fields', () => {
-    const parsed = parseCfgRepos([{ name: 'repo', repo: '/a', destPrefix: 42 }]);
-    assert.equal(parsed[0].destPrefix, undefined);
-  });
-
-  it('passes pathOverrides through when it is an array', () => {
-    const overrides = [{ match: 'skills/foo', destPrefix: 'custom/foo' }];
-    const parsed = parseCfgRepos([{ name: 'repo', repo: '/a', pathOverrides: overrides }]);
-    assert.deepEqual(parsed[0].pathOverrides, overrides);
-  });
-
-  it('drops pathOverrides when it is not an array', () => {
-    const parsed = parseCfgRepos([{ name: 'repo', repo: '/a', pathOverrides: 'nope' }]);
-    assert.equal(parsed[0].pathOverrides, undefined);
+  it('ignores non-string sourcePath', () => {
+    const parsed = parseCfgRepos([{ name: 'repo', repo: '/a', sourcePath: 42 }]);
+    assert.equal(parsed[0].sourcePath, undefined);
   });
 });

@@ -148,7 +148,7 @@ describe('formatListResult', () => {
       entries: [
         { state: 'ON', srcRel: 'AGENTS.md', destRel: 'CLAUDE.md' },
         { state: 'OFF', srcRel: 'scripts/AGENTS.md', destRel: 'scripts/CLAUDE.md' },
-        { state: 'SKIP', srcRel: 'notes/AGENTS.md', reason: 'no matching glob in root .gitignore' },
+        { state: 'SKIP', srcRel: 'notes/AGENTS.md', destRel: 'notes/CLAUDE.md', reason: 'no matching glob in root .gitignore' },
       ],
     };
     assert.equal(

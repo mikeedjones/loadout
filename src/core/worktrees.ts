@@ -24,9 +24,10 @@ export async function ensureWorktree(
     return { path: wt };
   }
   if (dryRun) {
-    return { path: wt, event: { type: 'DRY', text: `git worktree add ${wt} ${branch}` } };
+    return { path: wt, event: { type: 'DRY', text: `git worktree add --detach ${wt} ${branch}` } };
   }
-  await git.worktreeAdd(workspaceDir, wt, branch); // throws WorktreeAddError on failure
+  const ref = await git.resolveBranchRef(workspaceDir, branch);
+  await git.worktreeAdd(workspaceDir, wt, ref); // throws WorktreeAddError on failure
   const relPath = path.relative(workspaceDir, wt);
   return { path: wt, event: { type: 'WORKTREE', branch, relPath } };
 }

@@ -88,27 +88,37 @@ describe('buildSelectionRows', () => {
 });
 
 describe('buildBranchFileRows', () => {
-  it('drops SKIP entries', () => {
-    const rows = buildBranchFileRows([{ state: 'SKIP', srcRel: 'a.md', reason: 'not gitignored' }]);
-    assert.deepEqual(rows, []);
+  it('drops SKIP entries from rows, but surfaces their destRels', () => {
+    const result = buildBranchFileRows([{ state: 'SKIP', srcRel: 'a.md', destRel: 'a.md', reason: 'not gitignored' }]);
+    assert.deepEqual(result, { rows: [], notGitignoredDestRels: ['a.md'] });
   });
 
   it('marks ON entries checked and OFF entries unchecked', () => {
-    const rows = buildBranchFileRows([
+    const result = buildBranchFileRows([
       { state: 'ON', srcRel: 'a.md', destRel: 'a.md' },
       { state: 'OFF', srcRel: 'b.md', destRel: 'b.md' },
     ]);
-    assert.deepEqual(rows, [
+    assert.deepEqual(result.rows, [
       { srcRel: 'a.md', destRel: 'a.md', checked: true, tooltip: undefined },
       { srcRel: 'b.md', destRel: 'b.md', checked: false, tooltip: undefined },
     ]);
+    assert.deepEqual(result.notGitignoredDestRels, []);
   });
 
   it('sets a custom-destination tooltip only for ON entries with a destOverride', () => {
-    const rows = buildBranchFileRows([
+    const result = buildBranchFileRows([
       { state: 'ON', srcRel: 'a.md', destRel: 'custom/a.md', destOverride: 'custom/a.md' },
     ]);
-    assert.equal(rows[0].tooltip, 'custom destination: custom/a.md');
+    assert.equal(result.rows[0].tooltip, 'custom destination: custom/a.md');
+  });
+
+  it('keeps notGitignoredDestRels alongside selectable rows for a mixed branch', () => {
+    const result = buildBranchFileRows([
+      { state: 'ON', srcRel: 'a.md', destRel: 'a.md' },
+      { state: 'SKIP', srcRel: 'b.md', destRel: 'b.md', reason: 'not gitignored' },
+    ]);
+    assert.equal(result.rows.length, 1);
+    assert.deepEqual(result.notGitignoredDestRels, ['b.md']);
   });
 });
 

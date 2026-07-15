@@ -19,10 +19,16 @@ const SOURCE = 'main';
 
 function core(fx: GitFixture, extra: Partial<{ dryRun: boolean; force: boolean; agentsDir: string }> = {}): LoadoutCore {
   const { agentsDir, ...coreOpts } = extra;
-  const rename = agentsDir !== undefined ? { '<AGENTS>': agentsDir, 'AGENTS.md': 'CLAUDE.md' } : undefined;
+  const pathRules =
+    agentsDir !== undefined
+      ? [
+          { match: '<AGENTS>', replace: agentsDir },
+          { match: 'AGENTS\\.md$', replace: 'CLAUDE.md' },
+        ]
+      : undefined;
   return new LoadoutCore({
     repoRoot: fx.repoDir,
-    sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, rename }],
+    sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, pathRules }],
     ...coreOpts,
   });
 }
@@ -270,9 +276,9 @@ describe('LoadoutCore', function () {
     // Simulates a hand-crafted git tree entry: enable() with an explicit
     // srcRel bypasses branchFiles/ls-tree entirely, the same way a
     // maliciously-crafted tree object's entry would reach syncSelection —
-    // branchFiles never validates against '..' segments either. destRelFor
-    // only renames the trailing "AGENTS.md" component, so the leading '..'
-    // segments survive unchanged into destRel too.
+    // branchFiles never validates against '..' segments either. The default
+    // pathRules only rename the trailing "AGENTS.md" component, so the
+    // leading '..' segments survive unchanged into destRel too.
     const { events } = await c.enable(SOURCE, 'branchA', '../../escaped/AGENTS.md');
 
     const skips = eventsOfType(events, 'SKIP');
@@ -292,7 +298,7 @@ describe('LoadoutCore', function () {
 
   it('skips with code OUTSIDE_ROOT when only the destRel side escapes the target repo root', async () => {
     fx.addBranch('branchA', { 'placeholder.txt': 'x\n' });
-    // A misconfigured agentsDir (e.g. via -a) makes destRelFor's "<AGENTS>"
+    // A misconfigured agentsDir (e.g. via -a) makes the "<AGENTS>" pathRule's
     // substitution alone introduce '..' into destRel, even though srcRel
     // itself (the literal "<AGENTS>/notes.txt" path looked up in the
     // worktree) has none — covers the guard's dest-side check independently
@@ -319,18 +325,26 @@ describe('LoadoutCore', function () {
 
   describe('multi-source', () => {
     // Two independent tooling checkouts sharing one target repoDir, each
-    // with its own destPrefix — the core scenario `loadout.repos` exists for.
+    // with its own prefix rule — the core scenario `loadout.repos` exists for.
+    function pathRulesWithPrefix(prefix: string) {
+      return [
+        { match: '<AGENTS>', replace: '.claude' },
+        { match: 'AGENTS\\.md$', replace: 'CLAUDE.md' },
+        { match: '^', replace: `${prefix}/` },
+      ];
+    }
+
     function twoSourceCore(fx: GitFixture, sourceB: string, extra: Partial<RepoSource>[] = []): LoadoutCore {
       return new LoadoutCore({
         repoRoot: fx.repoDir,
         sources: [
-          { name: 'a', workspaceDir: fx.workspaceDir, destPrefix: 'packages/a', ...extra[0] },
-          { name: 'b', workspaceDir: sourceB, destPrefix: 'packages/b', ...extra[1] },
+          { name: 'a', workspaceDir: fx.workspaceDir, pathRules: pathRulesWithPrefix('packages/a'), ...extra[0] },
+          { name: 'b', workspaceDir: sourceB, pathRules: pathRulesWithPrefix('packages/b'), ...extra[1] },
         ],
       });
     }
 
-    it('links two sources under their own destPrefix independently', async () => {
+    it('links two sources under their own prefix rule independently', async () => {
       const wsB = fx.extraWorkspace('other-tooling');
       fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
       fx.addBranchTo(wsB, 'branchB', { 'AGENTS.md': '# b\n' });
@@ -350,8 +364,11 @@ describe('LoadoutCore', function () {
       fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
       fx.addBranchTo(wsB, 'branchB', { 'AGENTS.md': '# b\n' });
 
-      // Same destPrefix on both sources this time, so they collide.
-      const c = twoSourceCore(fx, wsB, [{ destPrefix: 'shared' }, { destPrefix: 'shared' }]);
+      // Same prefix rule on both sources this time, so they collide.
+      const c = twoSourceCore(fx, wsB, [
+        { pathRules: pathRulesWithPrefix('shared') },
+        { pathRules: pathRulesWithPrefix('shared') },
+      ]);
       await c.enable('a', 'branchA');
       const { events } = await c.enable('b', 'branchB');
 
@@ -400,7 +417,7 @@ describe('LoadoutCore', function () {
       assert.ok(!refExists(wsB, 'consolidated-a'));
     });
 
-    it("a pathOverrides entry redirects one skill's files without affecting siblings", async () => {
+    it("a later pathRule redirects one skill's files without affecting siblings", async () => {
       fx.addBranch('branchA', {
         'skills/special/AGENTS.md': '# special\n',
         'skills/plain/AGENTS.md': '# plain\n',
@@ -411,8 +428,11 @@ describe('LoadoutCore', function () {
           {
             name: SOURCE,
             workspaceDir: fx.workspaceDir,
-            destPrefix: 'default-dest',
-            pathOverrides: [{ match: 'skills/special', destPrefix: 'custom-dest' }],
+            pathRules: [
+              { match: 'AGENTS\\.md$', replace: 'CLAUDE.md' },
+              { match: '^', replace: 'default-dest/' },
+              { match: '^default-dest/(skills/special(?:/.*)?)$', replace: 'custom-dest/$1' },
+            ],
           },
         ],
       });
@@ -474,16 +494,16 @@ describe('LoadoutCore', function () {
     });
   });
 
-  describe('rename', () => {
-    it('with rename: {}, mirrors source paths unchanged instead of applying the default <AGENTS>/AGENTS.md rename', async () => {
+  describe('pathRules', () => {
+    it('with pathRules: [], mirrors source paths unchanged instead of applying the default <AGENTS>/AGENTS.md rename', async () => {
       fx.addBranch('branchA', { 'AGENTS.md': '# a\n', 'skills/pdf/SKILL.md': '# pdf\n' });
       // The fixture's .gitignore only covers the default .claude/CLAUDE.md
-      // destinations — with the rename disabled, destRel keeps the original
+      // destinations — with the rules disabled, destRel keeps the original
       // filenames, so they need their own gitignore coverage to link.
       fs.appendFileSync(path.join(fx.repoDir, '.gitignore'), 'AGENTS.md\nskills/\n');
       const c = new LoadoutCore({
         repoRoot: fx.repoDir,
-        sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, rename: {} }],
+        sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, pathRules: [] }],
       });
 
       const { entries } = await c.list(SOURCE, 'branchA');
@@ -501,7 +521,7 @@ describe('LoadoutCore', function () {
       assert.ok(fs.lstatSync(path.join(fx.repoDir, 'skills/pdf/SKILL.md')).isSymbolicLink());
     });
 
-    it('defaults to {"<AGENTS>": ".claude", "AGENTS.md": "CLAUDE.md"} when unset', async () => {
+    it('defaults to [{"<AGENTS>" -> ".claude"}, {trailing "AGENTS.md" -> "CLAUDE.md"}] when unset', async () => {
       fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
       const c = new LoadoutCore({
         repoRoot: fx.repoDir,
@@ -511,12 +531,21 @@ describe('LoadoutCore', function () {
       assert.deepEqual(entries, [{ state: 'OFF', srcRel: 'AGENTS.md', destRel: 'CLAUDE.md' }]);
     });
 
-    it('supports a custom rename mapping beyond the defaults', async () => {
+    it('supports a custom rule set beyond the defaults', async () => {
       fx.addBranch('branchA', { '<AGENTS>/AGENTS.md': '# a\n' });
       fs.appendFileSync(path.join(fx.repoDir, '.gitignore'), '.codex\nAGENT.md\n');
       const c = new LoadoutCore({
         repoRoot: fx.repoDir,
-        sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, rename: { '<AGENTS>': '.codex', 'AGENTS.md': 'AGENT.md' } }],
+        sources: [
+          {
+            name: SOURCE,
+            workspaceDir: fx.workspaceDir,
+            pathRules: [
+              { match: '<AGENTS>', replace: '.codex' },
+              { match: 'AGENTS\\.md$', replace: 'AGENT.md' },
+            ],
+          },
+        ],
       });
       const { entries } = await c.list(SOURCE, 'branchA');
       assert.deepEqual(entries, [{ state: 'OFF', srcRel: '<AGENTS>/AGENTS.md', destRel: '.codex/AGENT.md' }]);
@@ -524,11 +553,20 @@ describe('LoadoutCore', function () {
   });
 
   describe('setDestOverride', () => {
-    it("fully overrides one file's destination, bypassing destPrefix entirely", async () => {
+    it("fully overrides one file's destination, bypassing its pathRules entirely", async () => {
       fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
       const c = new LoadoutCore({
         repoRoot: fx.repoDir,
-        sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, destPrefix: 'default-dest' }],
+        sources: [
+          {
+            name: SOURCE,
+            workspaceDir: fx.workspaceDir,
+            pathRules: [
+              { match: 'AGENTS\\.md$', replace: 'CLAUDE.md' },
+              { match: '^', replace: 'default-dest/' },
+            ],
+          },
+        ],
       });
       await c.enable(SOURCE, 'branchA', 'AGENTS.md');
       assert.ok(fs.lstatSync(path.join(fx.repoDir, 'default-dest/CLAUDE.md')).isSymbolicLink());

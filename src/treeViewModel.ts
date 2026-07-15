@@ -93,10 +93,23 @@ export interface BranchFileRow {
   tooltip?: string;
 }
 
-export function buildBranchFileRows(entries: ListEntry[]): BranchFileRow[] {
+export interface BranchFileRows {
+  rows: BranchFileRow[];
+  // destRels skipped because they aren't matched by a glob in the target
+  // repo's root .gitignore — see LoadoutCore#list. Surfaced separately so
+  // callers can explain the (otherwise silently empty) gap rather than just
+  // dropping these entries.
+  notGitignoredDestRels: string[];
+}
+
+export function buildBranchFileRows(entries: ListEntry[]): BranchFileRows {
   const rows: BranchFileRow[] = [];
+  const notGitignoredDestRels: string[] = [];
   for (const entry of entries) {
-    if (entry.state === 'SKIP') continue;
+    if (entry.state === 'SKIP') {
+      notGitignoredDestRels.push(entry.destRel);
+      continue;
+    }
     rows.push({
       srcRel: entry.srcRel,
       destRel: entry.destRel,
@@ -104,7 +117,7 @@ export function buildBranchFileRows(entries: ListEntry[]): BranchFileRow[] {
       tooltip: entry.state === 'ON' && entry.destOverride ? `custom destination: ${entry.destOverride}` : undefined,
     });
   }
-  return rows;
+  return { rows, notGitignoredDestRels };
 }
 
 export function filterBranchNames(names: string[], filter: string): string[] {

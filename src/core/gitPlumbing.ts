@@ -115,12 +115,23 @@ export async function checkIgnoreV(repoRoot: string, destRel: string): Promise<C
   }
 }
 
-export async function worktreeAdd(gitDir: string, worktreePath: string, branch: string): Promise<void> {
+// --detach is required, not cosmetic: without it, git refuses to add a
+// worktree for a branch that's already checked out elsewhere — including
+// the source repo's own primary checkout (e.g. `main` right after a fresh
+// clone, or whatever branch a local tooling-repo checkout happens to be on).
+// Since these worktrees are read-only content mirrors (nothing is ever
+// committed inside one — see worktrees.ts), a branch's checkout state
+// elsewhere is irrelevant to us; --detach just checks out that ref's
+// current commit without claiming the branch. `ref` must already be a
+// concrete, resolvable revision (see resolveBranchRef) — detached mode
+// skips the DWIM that plain `git worktree add <path> <branch>` uses to
+// turn a bare remote-tracking name into a new local branch.
+export async function worktreeAdd(gitDir: string, worktreePath: string, ref: string): Promise<void> {
   try {
-    await git(gitDir, ['worktree', 'add', worktreePath, branch]);
+    await git(gitDir, ['worktree', 'add', '--detach', worktreePath, ref]);
   } catch (err: any) {
     const stderr = String(err.stderr || err.message || err);
-    throw new WorktreeAddError(branch, stderr);
+    throw new WorktreeAddError(ref, stderr);
   }
 }
 

@@ -10,26 +10,23 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { looksLikeToolingRepo } from './detect';
-import { PathOverride, RepoSource } from './types';
+import { PathRule, RepoSource } from './types';
 
 // The raw shape of one `loadout.repos` settings entry.
 export interface RawRepoConfig {
   name: string;
   repo: string; // a local path (absolute, or relative to folders[0]) or a git URL to clone
   sourcePath?: string;
-  rename?: Record<string, string>;
-  destPrefix?: string;
-  pathOverrides?: PathOverride[];
+  pathRules?: PathRule[];
 }
 
-// True if `v` is a plain object mapping string keys to string values — the
-// shape `rename` must have to be usable by linkPaths.ts#destRelFor.
-function isStringRecord(v: unknown): v is Record<string, string> {
+// True if `v` is an array of plain { match: string; replace: string }
+// objects — the shape `pathRules` must have to be usable by
+// linkPaths.ts#applyPathRules.
+function isPathRuleArray(v: unknown): v is PathRule[] {
   return (
-    !!v &&
-    typeof v === 'object' &&
-    !Array.isArray(v) &&
-    Object.values(v as Record<string, unknown>).every((x) => typeof x === 'string')
+    Array.isArray(v) &&
+    v.every((r) => !!r && typeof r === 'object' && typeof (r as any).match === 'string' && typeof (r as any).replace === 'string')
   );
 }
 
@@ -46,9 +43,7 @@ export function parseCfgRepos(raw: unknown[]): RawRepoConfig[] {
       name: r.name as string,
       repo: r.repo as string,
       sourcePath: typeof r.sourcePath === 'string' ? r.sourcePath : undefined,
-      rename: isStringRecord(r.rename) ? r.rename : undefined,
-      destPrefix: typeof r.destPrefix === 'string' ? r.destPrefix : undefined,
-      pathOverrides: Array.isArray(r.pathOverrides) ? (r.pathOverrides as PathOverride[]) : undefined,
+      pathRules: isPathRuleArray(r.pathRules) ? (r.pathRules as PathRule[]) : undefined,
     }));
 }
 
@@ -96,8 +91,8 @@ export interface ResolveTargetInput {
 
 // What varies per-user is:
 //   - sources: one or more tooling-repo checkouts (each a git repo with a
-//     repo/ dir on each of its branches), each landing under its own
-//     destPrefix
+//     repo/ dir on each of its branches), each landing wherever its own
+//     pathRules put it
 //   - repoRoot: the (single, shared) target project repo the symlinks land in
 // repoRoot resolution is unaffected by whether `loadout.repos` is
 // configured: it's still resolved by looking at the open workspace folders,
@@ -153,6 +148,18 @@ export async function resolveTarget(input: ResolveTargetInput): Promise<Target> 
         return { repoRoot, sources: [], error: `loadout.repos entry "${r.name}" must set repo (a local path or a git URL)` };
       }
 
+      for (const rule of r.pathRules ?? []) {
+        try {
+          new RegExp(rule.match);
+        } catch (err: any) {
+          return {
+            repoRoot,
+            sources: [],
+            error: `loadout.repos entry "${r.name}": invalid pathRules match "${rule.match}": ${err.message}`,
+          };
+        }
+      }
+
       let sourceWorkspaceDir: string;
       let remoteUrl: string | undefined;
       if (looksLikeRemoteUrl(repo)) {
@@ -178,9 +185,7 @@ export async function resolveTarget(input: ResolveTargetInput): Promise<Target> 
         // root — most existing repos (e.g. a plain skills repo) don't nest
         // their content under a `repo/` subdir.
         sourcePath: r.sourcePath ?? '',
-        ...(r.rename ? { rename: r.rename } : {}),
-        destPrefix: r.destPrefix,
-        pathOverrides: r.pathOverrides,
+        pathRules: r.pathRules,
       });
     }
     return { repoRoot, sources };

@@ -1,27 +1,20 @@
-// Maps a source path under a branch's repo/ dir to its destination path
-// relative to the target repo root, applying a rename mapping. Pure string
-// transform — no filesystem access, so Node's path.relative/path.resolve
-// (used by the callers that do touch the filesystem) don't need a bespoke
-// reimplementation here.
+// Maps a source path under a branch's source dir to its destination path
+// relative to the target repo root, by applying an ordered list of regex
+// match/replace rules. Pure string transform — no filesystem access, so
+// Node's path.relative/path.resolve (used by the callers that do touch the
+// filesystem) don't need a bespoke reimplementation here.
 //
-// A `<...>`-bracketed key (e.g. "<AGENTS>") is a directory placeholder,
-// replaced everywhere it appears in the path. Any other key is treated as a
-// trailing filename — replaced only when the path ends with it exactly, so
-// e.g. "AGENTS.md" renames a trailing AGENTS.md but leaves AGENTS.md.bak (or
-// a file that merely contains "AGENTS.md" as a substring earlier in the
-// name, like NOT_AGENTS.md) untouched by that particular rule. Rules run in
-// object-insertion order, each on the previous rule's output. An empty
-// mapping is a no-op — paths pass through unchanged.
-const DIR_PLACEHOLDER_RE = /^<[^>]+>$/;
+// Rules run in array order, each on the previous rule's output, starting
+// from srcRel — so a later rule can override anything an earlier one did
+// (e.g. relocate one specific subtree after a source-wide prefix rule has
+// already run) by matching its output and substituting via capture groups.
+// An empty rule list is a no-op — paths pass through unchanged.
+import { PathRule } from './types';
 
-export function destRelFor(srcRel: string, rename: Record<string, string>): string {
-  let destRel = srcRel;
-  for (const [from, to] of Object.entries(rename)) {
-    if (DIR_PLACEHOLDER_RE.test(from)) {
-      destRel = destRel.split(from).join(to);
-    } else if (destRel.endsWith(from)) {
-      destRel = destRel.slice(0, -from.length) + to;
-    }
+export function applyPathRules(srcRel: string, rules: PathRule[]): string {
+  let result = srcRel;
+  for (const rule of rules) {
+    result = result.replace(new RegExp(rule.match, 'g'), rule.replace);
   }
-  return destRel;
+  return result;
 }
