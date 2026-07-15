@@ -3,7 +3,7 @@
   "displayName": "Loadout",
   "description": "Visual control panel for the loadout symlink tool — view the selection, linked files, and run link/clean from the sidebar.",
   "version": "0.1.2",
-  "publisher": "local",
+  "publisher": "mikeedjones",
   "license": "MIT",
   "engines": {
     "node": ">=18",
@@ -28,10 +28,11 @@
     "pretest": "npm run compile",
     "test": "mocha --require ts-node/register \"src/**/*.spec.ts\" \"test/**/*.spec.ts\"",
     "lint": "eslint .",
-    "deploy": "vsce publish --yarn"
+    "deploy": "vsce publish"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@vscode/vsce": "^3.2.1",
     "@types/mocha": "^10.0.10",
     "@types/node": "^20.19.43",
     "@types/vscode": "^1.85.0",
