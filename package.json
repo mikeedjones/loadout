@@ -27,7 +27,8 @@
     "watch": "tsc -w -p ./",
     "pretest": "npm run compile",
     "test": "mocha --require ts-node/register \"src/**/*.spec.ts\" \"test/**/*.spec.ts\"",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "deploy": "vsce publish --yarn"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
