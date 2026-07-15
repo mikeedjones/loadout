@@ -17,15 +17,16 @@ function refExists(workspaceDir: string, ref: string): boolean {
 
 const SOURCE = 'main';
 
+// LoadoutCore itself has no built-in default pathRules (see workspace.ts);
+// this helper reproduces the <AGENTS>/AGENTS.md convention explicitly so the
+// many tests below that aren't specifically about pathRules can keep using
+// plain AGENTS.md fixtures.
 function core(fx: GitFixture, extra: Partial<{ dryRun: boolean; force: boolean; agentsDir: string }> = {}): LoadoutCore {
   const { agentsDir, ...coreOpts } = extra;
-  const pathRules =
-    agentsDir !== undefined
-      ? [
-          { match: '<AGENTS>', replace: agentsDir },
-          { match: 'AGENTS\\.md$', replace: 'CLAUDE.md' },
-        ]
-      : undefined;
+  const pathRules = [
+    { match: '<AGENTS>', replace: agentsDir ?? '.claude' },
+    { match: 'AGENTS\\.md$', replace: 'CLAUDE.md' },
+  ];
   return new LoadoutCore({
     repoRoot: fx.repoDir,
     sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, pathRules }],
@@ -464,7 +465,14 @@ describe('LoadoutCore', function () {
       addBranchUnder(fx.workspaceDir, 'skills', 'branchA', { 'AGENTS.md': '# a\n' });
       const c = new LoadoutCore({
         repoRoot: fx.repoDir,
-        sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, sourcePath: 'skills' }],
+        sources: [
+          {
+            name: SOURCE,
+            workspaceDir: fx.workspaceDir,
+            sourcePath: 'skills',
+            pathRules: [{ match: 'AGENTS\\.md$', replace: 'CLAUDE.md' }],
+          },
+        ],
       });
 
       const { entries } = await c.list(SOURCE, 'branchA');
@@ -481,7 +489,14 @@ describe('LoadoutCore', function () {
       addBranchUnder(fx.workspaceDir, '.', 'branchA', { 'AGENTS.md': '# a\n' });
       const c = new LoadoutCore({
         repoRoot: fx.repoDir,
-        sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir, sourcePath: '' }],
+        sources: [
+          {
+            name: SOURCE,
+            workspaceDir: fx.workspaceDir,
+            sourcePath: '',
+            pathRules: [{ match: 'AGENTS\\.md$', replace: 'CLAUDE.md' }],
+          },
+        ],
       });
 
       const { entries } = await c.list(SOURCE, 'branchA');
@@ -495,7 +510,7 @@ describe('LoadoutCore', function () {
   });
 
   describe('pathRules', () => {
-    it('with pathRules: [], mirrors source paths unchanged instead of applying the default <AGENTS>/AGENTS.md rename', async () => {
+    it('with pathRules: [], mirrors source paths unchanged', async () => {
       fx.addBranch('branchA', { 'AGENTS.md': '# a\n', 'skills/pdf/SKILL.md': '# pdf\n' });
       // The fixture's .gitignore only covers the default .claude/CLAUDE.md
       // destinations — with the rules disabled, destRel keeps the original
@@ -521,17 +536,18 @@ describe('LoadoutCore', function () {
       assert.ok(fs.lstatSync(path.join(fx.repoDir, 'skills/pdf/SKILL.md')).isSymbolicLink());
     });
 
-    it('defaults to [{"<AGENTS>" -> ".claude"}, {trailing "AGENTS.md" -> "CLAUDE.md"}] when unset', async () => {
+    it('also mirrors source paths unchanged when unset (no built-in default rule set)', async () => {
       fx.addBranch('branchA', { 'AGENTS.md': '# a\n' });
+      fs.appendFileSync(path.join(fx.repoDir, '.gitignore'), 'AGENTS.md\n');
       const c = new LoadoutCore({
         repoRoot: fx.repoDir,
         sources: [{ name: SOURCE, workspaceDir: fx.workspaceDir }],
       });
       const { entries } = await c.list(SOURCE, 'branchA');
-      assert.deepEqual(entries, [{ state: 'OFF', srcRel: 'AGENTS.md', destRel: 'CLAUDE.md' }]);
+      assert.deepEqual(entries, [{ state: 'OFF', srcRel: 'AGENTS.md', destRel: 'AGENTS.md' }]);
     });
 
-    it('supports a custom rule set beyond the defaults', async () => {
+    it('supports a custom rule set, e.g. the <AGENTS>/AGENTS.md convention', async () => {
       fx.addBranch('branchA', { '<AGENTS>/AGENTS.md': '# a\n' });
       fs.appendFileSync(path.join(fx.repoDir, '.gitignore'), '.codex\nAGENT.md\n');
       const c = new LoadoutCore({

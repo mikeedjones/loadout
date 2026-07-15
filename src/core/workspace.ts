@@ -30,7 +30,6 @@ import {
   CoreOptions,
   ListEntry,
   ListResult,
-  PathRule,
   RepoRootNotFoundError,
   RepoSource,
   SelectionEntry,
@@ -39,11 +38,6 @@ import {
 } from './types';
 import { listAllBranchRefs } from './gitPlumbing';
 import { branchFiles, ensureWorktree, pruneWorktrees, worktreePathFor } from './worktrees';
-
-const DEFAULT_PATH_RULES: PathRule[] = [
-  { match: '<AGENTS>', replace: '.claude' },
-  { match: 'AGENTS\\.md$', replace: 'CLAUDE.md' },
-];
 
 // A selection pair read from one source's own selection file, tagged with
 // which source it came from — the shape every cross-source operation
@@ -123,11 +117,10 @@ export class LoadoutCore {
 
   // Implements the destination-resolution precedence: an explicit per-file
   // destOverride wins outright; otherwise the source's pathRules run in
-  // order against srcRel (an empty [] mirrors paths unchanged, e.g. for a
-  // repo that doesn't use the <AGENTS> convention).
+  // order against srcRel (unset or [] mirrors paths unchanged).
   private destRelFor(source: RepoSource, pair: { srcRel: string; destOverride?: string }): string {
     if (pair.destOverride) return pair.destOverride;
-    return applyPathRules(pair.srcRel, source.pathRules ?? DEFAULT_PATH_RULES);
+    return applyPathRules(pair.srcRel, source.pathRules ?? []);
   }
 
   // Builds the combined cross-source view every operation (clash detection,

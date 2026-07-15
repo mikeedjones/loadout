@@ -17,13 +17,13 @@ describe('initTooling', () => {
   });
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  it('git-inits a fresh workspaceDir, scaffolds repo/<AGENTS>/AGENTS.md, and gitignores state files', async () => {
+  it('git-inits a fresh workspaceDir, scaffolds repo/.claude/CLAUDE.md, and gitignores state files', async () => {
     const { events } = await initTooling({ workspaceDir, repoRoot });
 
     assert.ok(fs.existsSync(path.join(workspaceDir, '.git')));
     assert.equal(
-      fs.readFileSync(path.join(workspaceDir, 'repo', '<AGENTS>', 'AGENTS.md'), 'utf8'),
-      '# AGENTS.md\n'
+      fs.readFileSync(path.join(workspaceDir, 'repo', '.claude', 'CLAUDE.md'), 'utf8'),
+      '# CLAUDE.md\n'
     );
     const gitignore = fs.readFileSync(path.join(repoRoot, '.gitignore'), 'utf8');
     assert.match(gitignore, /\.loadout\//);
@@ -37,7 +37,7 @@ describe('initTooling', () => {
     fs.mkdirSync(workspaceDir);
     await initTooling({ workspaceDir, repoRoot });
     assert.ok(fs.existsSync(path.join(workspaceDir, '.git')));
-    assert.ok(fs.existsSync(path.join(workspaceDir, 'repo', '<AGENTS>', 'AGENTS.md')));
+    assert.ok(fs.existsSync(path.join(workspaceDir, 'repo', '.claude', 'CLAUDE.md')));
   });
 
   it('never overwrites an existing repo/ tree', async () => {
@@ -46,7 +46,7 @@ describe('initTooling', () => {
 
     await initTooling({ workspaceDir, repoRoot });
 
-    assert.equal(fs.existsSync(path.join(workspaceDir, 'repo', '<AGENTS>')), false);
+    assert.equal(fs.existsSync(path.join(workspaceDir, 'repo', '.claude')), false);
     assert.equal(
       fs.readFileSync(path.join(workspaceDir, 'repo', 'custom', 'AGENTS.md'), 'utf8'),
       '# custom, do not touch\n'
